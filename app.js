@@ -207,7 +207,8 @@ function compute() {
     x.sav = Object.values(state.pots).reduce((t, k) => t + (k.owner === p ? num(k.amount) : 0), 0);
     x.virer = x.out;
     x.in = Object.values(state.incomes).reduce((t, i) => t + incomeShare(i, p), 0);
-    x.reste = x.in - x.virer;
+    x.reste = x.in - x.out;            // paie − charges
+    x.vivre = x.in - x.out - x.sav;    // paie − charges − épargne
     r[p] = x;
   }
   r.in = r.a.in + r.b.in;
@@ -272,14 +273,17 @@ function renderFoyer(r) {
 
   $('#mini-people').innerHTML = ['a', 'b'].map((p) => {
     const x = r[p];
+    const known = x.in > 0;
     return `<div class="mini-col">
       <button type="button" class="mini ${p}" data-view="${p}">
         <span class="who">${esc(nm(p))}</span>
-        <span class="lbl">À virer</span>
-        <span class="val">${eur(x.virer)}</span>
-        <span class="sub">Reste <b class="${x.in > 0 && x.reste < 0 ? 'neg' : ''}">${x.in > 0 ? signed(x.reste) : '—'}</b></span>
+        <span class="lbl">Charges fixes</span>
+        <span class="val">${eur(x.out)}</span>
       </button>
       <button type="button" class="mini-sav" data-view="${p}"><span>Épargne</span><b>${eur(x.sav)}</b></button>
+      <button type="button" class="mini-vivre ${known && x.vivre < 0 ? 'neg' : ''}" data-view="${p}">
+        <span>Reste à vivre</span><b>${known ? signed(x.vivre) : 'paie à saisir'}</b>
+      </button>
     </div>`;
   }).join('');
   $('#fold-total').textContent = eur(r.out);
@@ -319,7 +323,8 @@ function buildPerson(p) {
     </article>
     <div class="stats">
       <div class="stat in"><span>Entrées</span><b id="pv-in"></b></div>
-      <div class="stat"><span>Reste</span><b id="pv-reste"></b></div>
+      <div class="stat"><span>Reste</span><small class="hint-s">entrées − charges</small><b id="pv-reste"></b></div>
+      <div class="stat vivre wide"><div><span>Reste après épargne</span><small>entrées − charges − épargne</small></div><b id="pv-vivre"></b></div>
       <div class="stat sav wide"><div><span id="pv-sav-label">Part d'épargne</span><small id="pv-cumul"></small></div><b id="pv-sav"></b></div>
     </div>
     <div class="sec-head"><h2 class="h">Mes épargnes</h2><span id="pv-lock"></span></div>
@@ -332,7 +337,7 @@ function potHtml(k) {
   const dis = potsUnlocked ? '' : 'disabled';
   return `<div class="pot" data-id="${esc(k.id)}">
     <input class="pot-name" type="text" value="${esc(k.label)}" placeholder="Nom" aria-label="Nom de l'épargne" autocomplete="off" ${dis}>
-    <label class="pot-amt"><input class="pot-amount" type="text" inputmode="decimal" value="${esc(amountText(k.amount))}" placeholder="0" aria-label="Montant ce mois-ci"><span>€</span></label>
+    <label class="pot-amt"><input class="pot-amount" type="text" inputmode="decimal" value="${esc(amountText(k.amount))}" placeholder="0" aria-label="Montant ce mois-ci" ${dis}><span>€</span></label>
     <small class="pot-cumul">Cumul ${eur(potCumul(k.id))}</small>
     <button type="button" class="icon-btn pot-del" aria-label="Supprimer">${ICON_X}</button>
   </div>`;
@@ -342,7 +347,10 @@ function renderPots(p) {
   const box = $('#pv-pots');
   if (!box) return;
   box.classList.toggle('edit', potsUnlocked);
-  box.innerHTML = potsOf(p).map(potHtml).join('') + '<button type="button" class="pot-add">+ Nouvelle épargne</button>';
+  const pots = potsOf(p);
+  box.innerHTML = pots.map(potHtml).join('')
+    + (potsUnlocked ? '<button type="button" class="pot-add">+ Nouvelle épargne</button>' : '')
+    + (!pots.length && !potsUnlocked ? '<p class="pots-empty">Aucune épargne. Déverrouille le cadenas pour en créer une.</p>' : '');
   $('#pv-lock').innerHTML = LOCK_SMALL(potsUnlocked);
 }
 
@@ -350,7 +358,7 @@ function renderPerson(r, p) {
   if (personBuilt !== p || !$('#pv-pots')) buildPerson(p);
   const x = r[p];
   $('#pv-name').textContent = nm(p);
-  $('#pv-label').textContent = `À virer en ${ymMonth(state.month)} (charges)`;
+  $('#pv-label').textContent = `Charges fixes à virer en ${ymMonth(state.month)}`;
   $('#pv-virer').textContent = eur(x.virer);
   $('#pv-lines').innerHTML = x.lines.length
     ? `<ul>${x.lines.map((l) => `<li><span>${esc(l.name)}</span><span>${eur(l.value)}</span></li>`).join('')}</ul>`
@@ -359,6 +367,9 @@ function renderPerson(r, p) {
   const reste = $('#pv-reste');
   reste.textContent = x.in > 0 ? signed(x.reste) : '—';
   reste.classList.toggle('neg', x.in > 0 && x.reste < 0);
+  const vivre = $('#pv-vivre');
+  vivre.textContent = x.in > 0 ? signed(x.vivre) : '—';
+  vivre.classList.toggle('neg', x.in > 0 && x.vivre < 0);
   $('#pv-sav-label').textContent = `Part d'épargne · ${ymMonth(state.month)}`;
   $('#pv-sav').textContent = eur(x.sav);
   $('#pv-cumul').textContent = `Cumul depuis le début : ${eur(savCumul(p))}`;
@@ -424,7 +435,7 @@ viewPerson.addEventListener('click', (ev) => {
     return;
   }
   const pot = ev.target.closest('.pot');
-  if (pot && !potsUnlocked && ev.target.closest('.pot-name')) pulseLock(viewPerson.querySelector('.sec-head'));
+  if (pot && !potsUnlocked) pulseLock(viewPerson.querySelector('.sec-head'));
 });
 
 /* ---------- Rendu : historique des paies ---------- */
@@ -489,6 +500,7 @@ function cardHtml(kind, x) {
         <input class="ex-amount ${todo ? 'todo' : ''}" type="text" inputmode="decimal" value="${esc(amountText(x.amount))}" placeholder="${todo ? 'à saisir' : '0'}" aria-label="Montant mensuel" ${dis}>
         <span>€</span>
       </label>
+      ${lockBtn(open, 'ex-lock')}
     </div>
     <div class="ex-bottom">
       <div class="payers" data-state="${st}">
@@ -498,12 +510,25 @@ function cardHtml(kind, x) {
       </div>
       ${right}
       <button type="button" class="icon-btn ex-del" aria-label="Supprimer">${ICON_X}</button>
-      ${lockBtn(open, 'ex-lock')}
     </div>
   </div>`;
 }
 
-const renderItems = (kind, el) => { $(el).innerHTML = sorted(state[COLL[kind]]).map((x) => cardHtml(kind, x)).join(''); };
+function renderItems(kind, el) {
+  const items = sorted(state[COLL[kind]]);
+  const groups = [
+    { key: 'both', title: kind === 'in' ? 'Communes' : 'Charges communes' },
+    { key: 'b', title: nm('b') },
+    { key: 'a', title: nm('a') },
+    { key: 'none', title: 'Sans payeur' },
+  ];
+  $(el).innerHTML = groups.map((g) => {
+    const list = items.filter((x) => payState(x) === g.key);
+    if (!list.length) return '';
+    const total = list.reduce((t, x) => t + num(x.amount), 0);
+    return `<div class="group g-${g.key}"><div class="group-head"><span>${esc(g.title)}</span><b>${eur(total)}</b></div>${list.map((x) => cardHtml(kind, x)).join('')}</div>`;
+  }).join('');
+}
 
 function renderTotals() {
   const sum = (o) => Object.values(o).reduce((t, x) => t + num(x.amount), 0);
@@ -651,10 +676,7 @@ function bindList(listEl, kind) {
       const pp = { [`${coll}.${id}.payers`]: payers };
       if (kind === 'in' && x.salary) { applyPatch(state, pp); Object.assign(pp, historyPatch()); }
       patch(pp);
-      const st = payState(state[coll][id]);
-      const box = card.querySelector('.payers');
-      box.dataset.state = st;
-      box.querySelector('.pay-cap').textContent = payCaption(st, kind);
+      renderItems(kind, kind === 'in' ? '#income-list' : '#expense-list');
       return;
     }
 

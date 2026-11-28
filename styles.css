@@ -786,3 +786,44 @@ body:not([data-screen="1"]) .sheet { opacity: 0; pointer-events: none; transform
 .modal-sub { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 4px 2px -2px; }
 .modal-field.sav input { color: var(--sav); }
 .modal-card { max-height: calc(100dvh - 32px); overflow-y: auto; }
+
+/* =================== Lot 5 =================== */
+/* Foyer : charges fixes / épargne / reste à vivre */
+.mini .val { margin-top: 1px; }
+.mini-vivre {
+  border: 1px solid var(--line); background: var(--surface);
+  text-align: left; border-radius: 14px; padding: 9px 14px;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.mini-vivre span { font-size: 12px; color: var(--muted); }
+.mini-vivre b { font-size: 17px; color: var(--in); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mini-vivre.neg b { color: var(--b); }
+
+/* Vue personne */
+.stat small, .stat .hint-s { display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+.stat.vivre b { color: var(--in); }
+.stat.vivre b.neg { color: var(--b); }
+.pots-empty { grid-column: 1 / -1; font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0; }
+.pot-amt input:disabled { -webkit-text-fill-color: var(--sav); opacity: 1; }
+.pots:not(.edit) .pot-amt { background: transparent; padding-right: 2px; }
+
+/* Postes : groupes séparés par une ligne fine */
+#income-list, #expense-list { gap: 0; }
+.group { display: flex; flex-direction: column; gap: 8px; }
+.group + .group { margin-top: 16px; padding-top: 14px; border-top: 1px solid #d5dee9; }
+.group-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--muted); padding: 0 4px 2px;
+}
+.group-head b { font-size: 13px; color: var(--ink); text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.g-a .group-head span { color: var(--a); }
+.g-b .group-head span { color: var(--b); }
+.g-none .group-head span { color: #b5832a; }
+
+/* Postes verrouillés : seulement libellé + montant */
+.ex.locked { padding-top: 6px; padding-bottom: 6px; }
+.ex.locked .ex-bottom { display: none; }
+.ex.locked .ex-top { opacity: 1; }
+.ex.locked .ex-label, .ex.locked .ex-amount-wrap { opacity: .7; }
+.ex-top .lock-btn { margin-right: -4px; }
