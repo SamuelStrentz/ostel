@@ -1,11 +1,12 @@
-// Service worker : l'appli fonctionne hors connexion.
+// Service worker : l'appli s'ouvre même hors connexion.
 // Pense à changer VERSION à chaque mise à jour pour forcer le rafraîchissement.
-const VERSION = 'ostel-v1';
+const VERSION = 'ostel-v2';
 const FILES = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './firebase-config.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -26,16 +27,24 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Réseau d'abord (pour avoir la dernière version), cache si hors ligne
+// Seuls les fichiers de l'appli et la librairie Firebase passent par le cache.
+// Les échanges avec Firestore et la connexion Google ne sont jamais interceptés.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  const url = new URL(e.request.url);
+  const sameOrigin = url.origin === self.location.origin;
+  const firebaseLib = url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/');
+  if (!sameOrigin && !firebaseLib) return;
+
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(VERSION).then((c) => c.put(e.request, copy));
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(VERSION).then((c) => c.put(e.request, copy));
+        }
         return res;
       })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html')))
+      .catch(() => caches.match(e.request).then((r) => r || (sameOrigin ? caches.match('./index.html') : Response.error())))
   );
 });

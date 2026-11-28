@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ostel</title>
-  <meta name="description" content="Répartition des charges communes et des virements par compte">
+  <meta name="description" content="Entrées, sorties et répartition des charges communes">
   <meta name="theme-color" content="#f3f6fa">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -15,31 +15,60 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body data-screen="1">
   <main id="pager" class="pager">
 
-    <!-- Écran de gauche : postes de dépenses -->
-    <section class="screen" id="s-postes" aria-label="Postes de dépenses">
+    <!-- Écran de gauche : entrées et sorties -->
+    <section class="screen" id="s-postes" aria-label="Postes">
       <header class="screen-head">
         <h1>Postes</h1>
-        <p class="sub"><span id="postes-total">0 €</span> par mois</p>
+        <p class="sub" id="postes-month"></p>
       </header>
-      <div id="expense-list" class="stack"></div>
-      <button class="btn-add" id="add-expense" type="button">+ Ajouter un poste</button>
+
+      <div class="segment" role="tablist">
+        <button type="button" role="tab" data-seg="in">
+          <span>Entrées</span><b id="seg-in">0 €</b>
+        </button>
+        <button type="button" role="tab" data-seg="out">
+          <span>Sorties</span><b id="seg-out">0 €</b>
+        </button>
+      </div>
+
+      <div class="pane" data-pane="in">
+        <div id="income-list" class="stack"></div>
+        <button class="btn-add" id="add-income" type="button">+ Ajouter une entrée</button>
+        <p class="hint">« Salaire mensuel » : le montant repart à zéro chaque début de mois et rejoint l'historique.</p>
+      </div>
+      <div class="pane" data-pane="out">
+        <div id="expense-list" class="stack"></div>
+        <button class="btn-add" id="add-expense" type="button">+ Ajouter une sortie</button>
+      </div>
     </section>
 
     <!-- Écran principal -->
     <section class="screen" id="s-home" aria-label="Accueil">
       <header class="screen-head">
-        <p class="brand">Ostel</p>
-        <p class="eyebrow">À virer chaque mois</p>
-        <h1 class="big" id="home-total">0 €</h1>
+        <div class="brand-row">
+          <p class="brand">Ostel</p>
+          <span class="sync" id="sync" hidden></span>
+        </div>
+        <p class="eyebrow" id="home-month">Solde du mois</p>
+        <h1 class="big" id="home-solde">0 €</h1>
+        <div class="flow">
+          <div class="flow-bar"><span id="flow-fill"></span></div>
+          <div class="flow-legend">
+            <span class="fl-in"><i></i>Entrées <b id="home-in">0 €</b></span>
+            <span class="fl-out"><i></i>Sorties <b id="home-out">0 €</b></span>
+          </div>
+        </div>
       </header>
+
       <div class="people">
         <article class="person a" id="card-a"></article>
         <article class="person b" id="card-b"></article>
       </div>
       <p class="notice" id="home-notice" hidden></p>
+
       <h2 class="h">Par compte</h2>
       <div class="card" id="home-accounts"></div>
     </section>
@@ -60,16 +89,29 @@
       <div id="account-list" class="stack"></div>
       <button class="btn-add" id="add-account" type="button">+ Ajouter un compte</button>
 
+      <h2 class="h">Synchronisation</h2>
+      <div class="card data" id="cloud-box"></div>
+
       <h2 class="h">Données</h2>
       <div class="card data">
         <button type="button" class="row-btn" id="export-data">Exporter une sauvegarde</button>
         <label class="row-btn">Importer une sauvegarde<input type="file" id="import-data" accept="application/json,.json" hidden></label>
         <button type="button" class="row-btn danger" id="reset-data">Réinitialiser</button>
       </div>
-      <p class="foot">Les données restent sur ce téléphone. Rien n'est envoyé en ligne.</p>
+      <p class="foot" id="foot-note"></p>
     </section>
 
   </main>
+
+  <!-- Languette historique (accueil) -->
+  <div class="sheet-backdrop" id="sheet-backdrop"></div>
+  <div class="sheet" id="sheet" aria-label="Historique des salaires">
+    <div class="sheet-handle" id="sheet-handle" role="button" tabindex="0" aria-label="Ouvrir l'historique">
+      <span class="grip"></span>
+      <span class="handle-label">Historique des salaires</span>
+    </div>
+    <div class="sheet-body" id="history-list"></div>
+  </div>
 
   <nav class="tabs" aria-label="Navigation">
     <button type="button" data-go="0" aria-label="Postes">
@@ -86,6 +128,52 @@
     </button>
   </nav>
 
-  <script src="app.js"></script>
+  <!-- Rappel de début de mois -->
+  <div class="modal" id="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-icon"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg></div>
+      <h2 id="modal-title">Nouveau mois</h2>
+      <p id="modal-text">Renseignez vos salaires du mois.</p>
+      <div id="modal-fields" class="modal-fields"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="modal-later">Plus tard</button>
+        <button type="button" class="btn primary" id="modal-save">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connexion -->
+  <div class="auth" id="auth" hidden>
+    <div class="auth-card">
+      <img src="icons/icon.svg" alt="" class="auth-logo">
+      <h1>Ostel</h1>
+      <p class="auth-sub" id="auth-sub">Connecte-toi pour retrouver les données du foyer sur tous vos téléphones.</p>
+
+      <div id="auth-main">
+        <button type="button" class="btn google" id="auth-google">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
+          Continuer avec Google
+        </button>
+        <div class="auth-or"><span>ou</span></div>
+        <form id="auth-form" class="auth-form" autocomplete="on">
+          <input type="email" id="auth-email" placeholder="Adresse e-mail" autocomplete="email" required>
+          <input type="password" id="auth-pass" placeholder="Mot de passe" autocomplete="current-password" minlength="6" required>
+          <button type="submit" class="btn primary">Se connecter</button>
+          <button type="button" class="btn link" id="auth-create">Créer le compte</button>
+          <button type="button" class="btn link" id="auth-forgot">Mot de passe oublié</button>
+        </form>
+      </div>
+
+      <div id="auth-verify" hidden>
+        <button type="button" class="btn primary" id="auth-verified">J'ai validé mon adresse</button>
+        <button type="button" class="btn link" id="auth-resend">Renvoyer l'e-mail</button>
+        <button type="button" class="btn link" id="auth-out">Changer de compte</button>
+      </div>
+
+      <p class="auth-msg" id="auth-msg" hidden></p>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>
