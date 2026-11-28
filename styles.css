@@ -592,3 +592,112 @@ body:not([data-screen="1"]) .sheet { opacity: 0; pointer-events: none; transform
 .cloud-line + .row-btn, .cloud-line + .cloud-line { border-top: 1px solid var(--line); }
 .sync[hidden] { display: none; }
 .sheet:not(.open):not(.dragging) .sheet-body { visibility: hidden; }
+
+/* =================== Lot 3 =================== */
+:root { --sav: #d4922a; --sav-tint: #fbf1e0; }
+
+/* Segmentation à 3 onglets */
+.segment { grid-template-columns: repeat(3, 1fr); }
+.segment button b { font-size: 14px; }
+.segment button[data-seg="sav"].active { color: var(--sav); }
+.ex.saving { border-left: 3px solid var(--sav); }
+.lock-hint { margin-top: 18px; }
+
+/* Cadenas */
+.lock-btn { color: #a7b3c2; }
+.lock-btn.open { color: var(--accent); background: var(--accent-soft); }
+.lock-btn.pulse { animation: pulse .45s ease; }
+@keyframes pulse { 30% { transform: scale(1.25); color: var(--accent); } }
+
+.ex.locked .ex-top, .ex.locked .payers, .ex.locked .chip, .ex.locked .tag { opacity: .55; }
+.ex.locked .ex-del { display: none; }
+.ex input:disabled, .acc input:disabled { -webkit-text-fill-color: currentColor; color: inherit; opacity: 1; }
+.ex.locked .ex-amount-wrap { background: transparent; }
+
+.acc.locked .acc-name, .acc.locked .split, .acc.locked .checks { opacity: .55; }
+.acc.locked .acc-del { display: none; }
+.acc.locked input[type="range"].acc-split::-webkit-slider-thumb { box-shadow: none; }
+
+/* Comptes : postes cochés puis sous-menu des autres */
+.acc details.others { border-top: 1px dashed var(--line); margin: 0 0 6px; }
+.acc details.others summary { padding: 10px 0; font-size: 13px; }
+.check .kind { font-size: 10px; font-weight: 600; color: var(--sav); background: var(--sav-tint); padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 1px; }
+.checks-empty { font-size: 13px; color: var(--muted); padding: 4px 0 10px; }
+
+/* Accueil : onglets Samuel / Foyer / Noémie */
+.home-top { margin-bottom: 16px; }
+.home-tabs {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px;
+  background: #e6ecf4; border-radius: 14px; padding: 4px;
+}
+.home-tabs button {
+  border: 0; background: transparent; border-radius: 11px;
+  padding: 9px 6px; font-size: 14px; font-weight: 600; color: var(--muted);
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 0;
+}
+.home-tabs button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-tabs .pin { width: 8px; height: 8px; flex: 0 0 8px; display: inline-block; }
+.home-tabs button.active { background: var(--surface); box-shadow: 0 1px 4px rgba(28,42,59,.1); color: var(--ink); }
+.home-tabs button[data-view="a"].active { color: var(--a); }
+.home-tabs button[data-view="b"].active { color: var(--b); }
+.home-tabs button[data-view="foyer"].active { color: var(--out); }
+.view[hidden] { display: none; }
+.view { animation: fade .2s ease; }
+
+/* Barre entrées / sorties / épargne */
+.flow-bar { display: flex; }
+.flow-bar span { border-radius: 0; transition: width .35s ease; }
+.flow-bar .fb-out { background: var(--out); }
+.flow-bar .fb-sav { background: var(--sav); }
+.flow-bar.over .fb-out { background: var(--b); }
+.flow-legend { flex-wrap: wrap; justify-content: flex-start; column-gap: 16px; row-gap: 4px; }
+.fl-sav i { background: var(--sav); }
+
+/* Mini vignettes du foyer */
+.mini-people { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+.mini {
+  border: 0; text-align: left; border-radius: 18px; padding: 12px 14px; min-width: 0;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.mini.a { background: var(--a-tint); }
+.mini.b { background: var(--b-tint); }
+.mini .who { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini.a .who { color: var(--a); }
+.mini.b .who { color: var(--b); }
+.mini .lbl { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.mini .val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.mini .sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mini .sub b { color: var(--ink); font-weight: 600; }
+.mini .sub b.neg { color: var(--b); }
+
+/* Vue personne */
+.person.solo { padding: 18px 18px 12px; }
+.person.solo .amount { font-size: 36px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; min-width: 0; }
+.stat span { display: block; font-size: 12px; color: var(--muted); }
+.stat b { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat.in b { color: var(--in); }
+.stat.sav b { color: var(--sav); }
+.stat b.neg { color: var(--b); }
+.rows .row { display: flex; justify-content: space-between; gap: 10px; padding: 13px 16px; font-size: 15px; }
+.rows .row + .row { border-top: 1px solid var(--line); }
+.rows .row small { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.rows .row b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rows .empty { padding: 14px 16px; color: var(--muted); font-size: 14px; }
+
+/* Historique : mois de paie */
+.h-month small.for { color: var(--muted); }
+.h-row.current .h-month small.for { color: var(--in); }
+
+/* Profil : synchro et rappel */
+.row-btn:disabled { color: var(--muted); }
+.toast {
+  position: fixed; left: 50%; bottom: calc(var(--tabs-h) + var(--safe-b) + 16px);
+  transform: translateX(-50%);
+  background: var(--ink); color: #fff; font-size: 13px;
+  padding: 10px 16px; border-radius: 999px; z-index: 40;
+  animation: rise .25s ease;
+}
+#view-foyer .big { margin: 0; }

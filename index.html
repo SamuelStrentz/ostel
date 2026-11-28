@@ -32,45 +32,60 @@
         <button type="button" role="tab" data-seg="out">
           <span>Sorties</span><b id="seg-out">0 €</b>
         </button>
+        <button type="button" role="tab" data-seg="sav">
+          <span>Épargne</span><b id="seg-sav">0 €</b>
+        </button>
       </div>
 
       <div class="pane" data-pane="in">
         <div id="income-list" class="stack"></div>
         <button class="btn-add" id="add-income" type="button">+ Ajouter une entrée</button>
-        <p class="hint">« Salaire mensuel » : le montant repart à zéro chaque début de mois et rejoint l'historique.</p>
+        <p class="hint">« Salaire mensuel » : à saisir chaque début de mois avec la paie du mois précédent. Il repart ensuite à zéro et rejoint l'historique.</p>
       </div>
       <div class="pane" data-pane="out">
         <div id="expense-list" class="stack"></div>
         <button class="btn-add" id="add-expense" type="button">+ Ajouter une sortie</button>
       </div>
+      <div class="pane" data-pane="sav">
+        <div id="saving-list" class="stack"></div>
+        <button class="btn-add" id="add-saving" type="button">+ Ajouter une épargne</button>
+        <p class="hint">Livret, assurance vie, projet… Une épargne peut être rattachée à un compte comme une sortie.</p>
+      </div>
+      <p class="hint lock-hint">Les postes sont verrouillés : touche le cadenas pour modifier.</p>
     </section>
 
     <!-- Écran principal -->
     <section class="screen" id="s-home" aria-label="Accueil">
-      <header class="screen-head">
+      <header class="screen-head home-top">
         <div class="brand-row">
           <p class="brand">Ostel</p>
           <span class="sync" id="sync" hidden></span>
         </div>
-        <p class="eyebrow" id="home-month">Solde du mois</p>
-        <h1 class="big" id="home-solde">0 €</h1>
-        <div class="flow">
-          <div class="flow-bar"><span id="flow-fill"></span></div>
-          <div class="flow-legend">
-            <span class="fl-in"><i></i>Entrées <b id="home-in">0 €</b></span>
-            <span class="fl-out"><i></i>Sorties <b id="home-out">0 €</b></span>
-          </div>
+        <div class="home-tabs" role="tablist">
+          <button type="button" role="tab" data-view="a"><i class="pin a"></i><span id="tab-a">Samuel</span></button>
+          <button type="button" role="tab" data-view="foyer">Foyer</button>
+          <button type="button" role="tab" data-view="b"><i class="pin b"></i><span id="tab-b">Noémie</span></button>
         </div>
       </header>
 
-      <div class="people">
-        <article class="person a" id="card-a"></article>
-        <article class="person b" id="card-b"></article>
+      <div class="view" id="view-foyer">
+        <p class="eyebrow" id="home-month">Solde du mois</p>
+        <h1 class="big" id="home-solde">0 €</h1>
+        <div class="flow">
+          <div class="flow-bar"><span class="fb-out" id="flow-out"></span><span class="fb-sav" id="flow-sav"></span></div>
+          <div class="flow-legend">
+            <span class="fl-in"><i></i>Entrées <b id="home-in">0 €</b></span>
+            <span class="fl-out"><i></i>Sorties <b id="home-out">0 €</b></span>
+            <span class="fl-sav"><i></i>Épargne <b id="home-sav">0 €</b></span>
+          </div>
+        </div>
+        <div class="mini-people" id="mini-people"></div>
+        <p class="notice" id="home-notice" hidden></p>
+        <h2 class="h">Par compte</h2>
+        <div class="card" id="home-accounts"></div>
       </div>
-      <p class="notice" id="home-notice" hidden></p>
 
-      <h2 class="h">Par compte</h2>
-      <div class="card" id="home-accounts"></div>
+      <div class="view" id="view-person" hidden></div>
     </section>
 
     <!-- Écran de droite : profil -->
@@ -92,6 +107,9 @@
       <h2 class="h">Synchronisation</h2>
       <div class="card data" id="cloud-box"></div>
 
+      <h2 class="h">Rappel du 1er du mois</h2>
+      <div class="card data" id="notif-box"></div>
+
       <h2 class="h">Données</h2>
       <div class="card data">
         <button type="button" class="row-btn" id="export-data">Exporter une sauvegarde</button>
@@ -105,10 +123,10 @@
 
   <!-- Languette historique (accueil) -->
   <div class="sheet-backdrop" id="sheet-backdrop"></div>
-  <div class="sheet" id="sheet" aria-label="Historique des salaires">
+  <div class="sheet" id="sheet" aria-label="Historique des paies">
     <div class="sheet-handle" id="sheet-handle" role="button" tabindex="0" aria-label="Ouvrir l'historique">
       <span class="grip"></span>
-      <span class="handle-label">Historique des salaires</span>
+      <span class="handle-label">Historique des paies</span>
     </div>
     <div class="sheet-body" id="history-list"></div>
   </div>
@@ -133,7 +151,7 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-icon"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg></div>
       <h2 id="modal-title">Nouveau mois</h2>
-      <p id="modal-text">Renseignez vos salaires du mois.</p>
+      <p id="modal-text">Renseignez vos paies du mois précédent.</p>
       <div id="modal-fields" class="modal-fields"></div>
       <div class="modal-actions">
         <button type="button" class="btn ghost" id="modal-later">Plus tard</button>
