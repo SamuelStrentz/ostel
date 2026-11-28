@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ostel</title>
+  <meta name="description" content="Répartition des charges communes et des virements par compte">
+  <meta name="theme-color" content="#f3f6fa">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Ostel">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="pager" class="pager">
+
+    <!-- Écran de gauche : postes de dépenses -->
+    <section class="screen" id="s-postes" aria-label="Postes de dépenses">
+      <header class="screen-head">
+        <h1>Postes</h1>
+        <p class="sub"><span id="postes-total">0 €</span> par mois</p>
+      </header>
+      <div id="expense-list" class="stack"></div>
+      <button class="btn-add" id="add-expense" type="button">+ Ajouter un poste</button>
+    </section>
+
+    <!-- Écran principal -->
+    <section class="screen" id="s-home" aria-label="Accueil">
+      <header class="screen-head">
+        <p class="brand">Ostel</p>
+        <p class="eyebrow">À virer chaque mois</p>
+        <h1 class="big" id="home-total">0 €</h1>
+      </header>
+      <div class="people">
+        <article class="person a" id="card-a"></article>
+        <article class="person b" id="card-b"></article>
+      </div>
+      <p class="notice" id="home-notice" hidden></p>
+      <h2 class="h">Par compte</h2>
+      <div class="card" id="home-accounts"></div>
+    </section>
+
+    <!-- Écran de droite : profil -->
+    <section class="screen" id="s-profil" aria-label="Profil">
+      <header class="screen-head">
+        <h1>Profil</h1>
+      </header>
+
+      <h2 class="h">Prénoms</h2>
+      <div class="card names">
+        <label class="name-row"><span class="pin a"></span><input id="name-a" type="text" autocomplete="off" placeholder="Prénom"></label>
+        <label class="name-row"><span class="pin b"></span><input id="name-b" type="text" autocomplete="off" placeholder="Prénom"></label>
+      </div>
+
+      <h2 class="h">Comptes</h2>
+      <div id="account-list" class="stack"></div>
+      <button class="btn-add" id="add-account" type="button">+ Ajouter un compte</button>
+
+      <h2 class="h">Données</h2>
+      <div class="card data">
+        <button type="button" class="row-btn" id="export-data">Exporter une sauvegarde</button>
+        <label class="row-btn">Importer une sauvegarde<input type="file" id="import-data" accept="application/json,.json" hidden></label>
+        <button type="button" class="row-btn danger" id="reset-data">Réinitialiser</button>
+      </div>
+      <p class="foot">Les données restent sur ce téléphone. Rien n'est envoyé en ligne.</p>
+    </section>
+
+  </main>
+
+  <nav class="tabs" aria-label="Navigation">
+    <button type="button" data-go="0" aria-label="Postes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+      <span>Postes</span>
+    </button>
+    <button type="button" data-go="1" aria-label="Accueil">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>
+      <span>Accueil</span>
+    </button>
+    <button type="button" data-go="2" aria-label="Profil">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+      <span>Profil</span>
+    </button>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>
