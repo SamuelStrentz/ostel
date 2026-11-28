@@ -1,6 +1,6 @@
 // Service worker : l'appli s'ouvre même hors connexion.
 // Pense à changer VERSION à chaque mise à jour pour forcer le rafraîchissement.
-const VERSION = 'ostel-v3';
+const VERSION = 'ostel-v4';
 const META = 'ostel-meta'; // mémorise les rappels déjà envoyés
 const FILES = [
   './',

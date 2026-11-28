@@ -701,3 +701,88 @@ body:not([data-screen="1"]) .sheet { opacity: 0; pointer-events: none; transform
   animation: rise .25s ease;
 }
 #view-foyer .big { margin: 0; }
+
+/* =================== Lot 4 =================== */
+.segment { grid-template-columns: 1fr 1fr; }
+
+/* Comptes verrouillés : seulement le nom et le cadenas */
+.acc.locked { padding-bottom: 8px; }
+.acc.locked .split, .acc.locked details { display: none; }
+.acc.locked .acc-name { opacity: 1; color: var(--muted); font-weight: 600; }
+
+/* Accueil foyer : colonnes « à virer » + « épargne » */
+.mini-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mini-sav {
+  border: 0; text-align: left; border-radius: 14px; padding: 9px 14px;
+  background: var(--sav-tint);
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+}
+.mini-sav span { font-size: 12px; color: var(--muted); }
+.mini-sav b { font-size: 15px; color: var(--sav); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* « Par compte » repliable */
+.fold { margin-top: 24px; }
+.fold summary {
+  list-style: none; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--muted); padding: 4px 4px 10px;
+}
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary b { margin-left: auto; font-size: 14px; color: var(--ink); text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.fold summary::after {
+  content: ""; width: 7px; height: 7px; margin: 0 4px 3px 4px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(45deg); transition: transform .2s;
+}
+.fold[open] summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+
+/* Vue personne : épargne */
+.stat.wide { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.stat.wide small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; margin: 26px 4px 10px; }
+.sec-head .h { margin: 0; }
+
+.pots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pot {
+  position: relative;
+  background: var(--surface); border: 1px solid var(--line);
+  border-top: 3px solid var(--sav);
+  border-radius: 16px; padding: 10px 12px 10px;
+  min-width: 0;
+}
+.pot-name {
+  width: 100%; border: 0; background: transparent; outline: none;
+  font-size: 14px; font-weight: 600; padding: 2px 22px 4px 0;
+  color: var(--ink);
+}
+.pot-name:disabled { -webkit-text-fill-color: currentColor; opacity: 1; }
+.pot-amt {
+  display: flex; align-items: center; gap: 4px;
+  background: var(--sav-tint); border-radius: 10px; padding: 0 10px; margin: 4px 0 6px;
+}
+.pot-amt input {
+  flex: 1; min-width: 0; border: 0; background: transparent; outline: none;
+  text-align: right; font-size: 18px; font-weight: 700; padding: 7px 0;
+  color: var(--sav); font-variant-numeric: tabular-nums;
+}
+.pot-amt input::placeholder { color: #d9b77a; }
+.pot-amt span { color: var(--sav); font-weight: 600; }
+.pot small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pot-del { position: absolute; top: 4px; right: 2px; display: none; }
+.pots.edit .pot-del { display: grid; }
+.pots.edit .pot-name { border-bottom: 1px dashed var(--line); }
+.pot-add {
+  border: 1.5px dashed #e3c99a; background: transparent; color: var(--sav);
+  border-radius: 16px; font-size: 14px; font-weight: 600; min-height: 110px;
+}
+.pot-add:active { background: var(--sav-tint); }
+
+/* Historique : ligne épargne */
+.h-sav { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.h-sav b { color: var(--sav); font-weight: 600; }
+.h-sav .t { margin-left: auto; }
+
+.modal-sub { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 4px 2px -2px; }
+.modal-field.sav input { color: var(--sav); }
+.modal-card { max-height: calc(100dvh - 32px); overflow-y: auto; }

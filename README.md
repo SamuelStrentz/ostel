@@ -2,9 +2,9 @@
 
 PWA de gestion du budget du foyer : entrées d'argent, sorties, et répartition des virements par compte.
 
-- **Accueil** : onglets personne 1 / Foyer / personne 2. Foyer = solde du mois (entrées − sorties − épargne) et détail par compte ; onglet personne = à virer, entrées, reste, parts. La languette au-dessus de la barre du bas ouvre l'historique des paies.
-- **Postes** (swipe vers la gauche) : onglets Entrées / Sorties / Épargne, verrouillés par défaut (cadenas). Pastille bleue = personne 1, rouge = personne 2, les deux = commun. Une entrée « Salaire mensuel » correspond à la paie du mois précédent : elle repart à zéro chaque début de mois et alimente l'historique.
-- **Profil** (swipe vers la droite) : prénoms, comptes verrouillés par défaut (répartition en %, postes rattachés), synchronisation manuelle, rappel du 1er du mois, sauvegarde.
+- **Accueil** : onglets personne 1 / Foyer / personne 2. Foyer = solde du mois (entrées − sorties − épargne), à virer et épargne de chacun, détail par compte (replié). Onglet personne = charges à virer, entrées, reste, et ses épargnes : petits comptes personnels saisis chaque mois, avec leur cumul. La languette au-dessus de la barre du bas ouvre l'historique des paies et de l'épargne.
+- **Postes** (swipe vers la gauche) : onglets Entrées / Sorties, verrouillés par défaut (cadenas). Pastille bleue = personne 1, rouge = personne 2, les deux = commun. Une entrée « Salaire mensuel » correspond à la paie du mois précédent : elle repart à zéro chaque début de mois et alimente l'historique.
+- **Profil** (swipe vers la droite) : prénoms, comptes verrouillés par défaut, réduits à leur nom (répartition en %, postes rattachés), synchronisation manuelle, rappel du 1er du mois, sauvegarde.
 
 Le rappel du 1er du mois utilise la synchronisation périodique du navigateur : notification en arrière-plan sur Chrome Android avec l'appli installée (heure non garantie, le navigateur choisit). Ailleurs, la fenêtre de rappel s'ouvre au premier lancement du mois.
 

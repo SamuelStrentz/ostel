@@ -32,9 +32,6 @@
         <button type="button" role="tab" data-seg="out">
           <span>Sorties</span><b id="seg-out">0 €</b>
         </button>
-        <button type="button" role="tab" data-seg="sav">
-          <span>Épargne</span><b id="seg-sav">0 €</b>
-        </button>
       </div>
 
       <div class="pane" data-pane="in">
@@ -45,11 +42,6 @@
       <div class="pane" data-pane="out">
         <div id="expense-list" class="stack"></div>
         <button class="btn-add" id="add-expense" type="button">+ Ajouter une sortie</button>
-      </div>
-      <div class="pane" data-pane="sav">
-        <div id="saving-list" class="stack"></div>
-        <button class="btn-add" id="add-saving" type="button">+ Ajouter une épargne</button>
-        <p class="hint">Livret, assurance vie, projet… Une épargne peut être rattachée à un compte comme une sortie.</p>
       </div>
       <p class="hint lock-hint">Les postes sont verrouillés : touche le cadenas pour modifier.</p>
     </section>
@@ -81,8 +73,10 @@
         </div>
         <div class="mini-people" id="mini-people"></div>
         <p class="notice" id="home-notice" hidden></p>
-        <h2 class="h">Par compte</h2>
-        <div class="card" id="home-accounts"></div>
+        <details class="fold" id="fold-accounts">
+          <summary><span>Par compte</span><b id="fold-total"></b></summary>
+          <div class="card" id="home-accounts"></div>
+        </details>
       </div>
 
       <div class="view" id="view-person" hidden></div>
@@ -126,7 +120,7 @@
   <div class="sheet" id="sheet" aria-label="Historique des paies">
     <div class="sheet-handle" id="sheet-handle" role="button" tabindex="0" aria-label="Ouvrir l'historique">
       <span class="grip"></span>
-      <span class="handle-label">Historique des paies</span>
+      <span class="handle-label">Historique</span>
     </div>
     <div class="sheet-body" id="history-list"></div>
   </div>

@@ -63,7 +63,7 @@ function defaultState() {
       [uid()]: { label: 'Salaire', amount: 0, payers: ['b'], salary: true, order: 1 },
     },
     expenses,
-    savings: {},
+    pots: {},
     accounts: {
       [uid()]: { name: 'Compte joint 1', split: 60, items: ids.slice(0, 8), order: 0 },
       [uid()]: { name: 'Compte joint 2', split: 50, items: [ids[8]], order: 1 },
@@ -89,19 +89,37 @@ function normalize(s) {
     version: 2,
     month: typeof s?.month === 'string' && /^\d{4}-\d{2}$/.test(s.month) ? s.month : ymOf(),
     people: { a: str(s?.people?.a), b: str(s?.people?.b) },
-    incomes: {}, expenses: {}, savings: {}, accounts: {}, history: {},
+    incomes: {}, expenses: {}, pots: {}, accounts: {}, history: {},
   };
   for (const [id, e] of Object.entries(s?.expenses || {})) if (e && typeof e === 'object') o.expenses[id] = item(e);
-  for (const [id, e] of Object.entries(s?.savings || {})) if (e && typeof e === 'object') o.savings[id] = item(e);
   for (const [id, e] of Object.entries(s?.incomes || {})) if (e && typeof e === 'object') o.incomes[id] = { ...item(e), salary: !!e.salary };
+  for (const [id, e] of Object.entries(s?.pots || {})) {
+    if (e && typeof e === 'object' && (e.owner === 'a' || e.owner === 'b')) o.pots[id] = { label: str(e.label), owner: e.owner, amount: num(e.amount), order: num(e.order) };
+  }
+  // Reprise de l'épargne du lot 3 (postes partagés) en petits comptes personnels
+  for (const [id, e] of Object.entries(s?.savings || {})) {
+    if (!e || typeof e !== 'object') continue;
+    const payers = payersOf(e.payers);
+    const acc = Object.values(s.accounts || {}).find((a) => Array.isArray(a.items) && a.items.includes(id));
+    const r = acc ? num(acc.split) / 100 : 0.5;
+    for (const p of payers) {
+      const pid = payers.length === 2 ? `${id}${p}` : id;
+      if (o.pots[pid]) continue;
+      const amount = payers.length === 2 ? num(e.amount) * (p === 'a' ? r : 1 - r) : num(e.amount);
+      o.pots[pid] = { label: str(e.label), owner: p, amount: Math.round(amount * 100) / 100, order: num(e.order) };
+    }
+  }
   const used = new Set();
   for (const [id, a] of Object.entries(s?.accounts || {})) {
     if (!a || typeof a !== 'object') continue;
-    const items = (Array.isArray(a.items) ? a.items : []).filter((x) => (o.expenses[x] || o.savings[x]) && !used.has(x) && used.add(x));
+    const items = (Array.isArray(a.items) ? a.items : []).filter((x) => o.expenses[x] && !used.has(x) && used.add(x));
     o.accounts[id] = { name: str(a.name), split: Math.min(100, Math.max(0, Math.round(num(a.split)))), items, order: num(a.order) };
   }
   for (const [ym, h] of Object.entries(s?.history || {})) {
-    if (/^\d{4}-\d{2}$/.test(ym) && h && typeof h === 'object') o.history[ym] = { a: num(h.a), b: num(h.b) };
+    if (!/^\d{4}-\d{2}$/.test(ym) || !h || typeof h !== 'object') continue;
+    const pots = {};
+    for (const [k, v] of Object.entries(h.pots || {})) pots[k] = num(v);
+    o.history[ym] = { a: num(h.a), b: num(h.b), sa: num(h.sa), sb: num(h.sb), pots };
   }
   return o;
 }
@@ -122,6 +140,7 @@ const openAccounts = new Set();
 const openOthers = new Set();
 const unlockedItems = new Set();
 const unlockedAccounts = new Set();
+let potsUnlocked = false;
 
 /* ---------- Modifications ---------- */
 
@@ -148,12 +167,13 @@ function patch(p, { lists = false } = {}) {
 
 /* ---------- Lecture ---------- */
 
-const COLL = { in: 'incomes', out: 'expenses', sav: 'savings' };
+const COLL = { in: 'incomes', out: 'expenses' };
 const sorted = (obj) => Object.entries(obj).sort((x, y) => x[1].order - y[1].order).map(([id, v]) => ({ id, ...v }));
 const nextOrder = (obj) => Object.values(obj).reduce((m, v) => Math.max(m, v.order), -1) + 1;
 const nm = (p) => state.people[p].trim() || (p === 'a' ? 'Personne 1' : 'Personne 2');
 const accName = (a) => a.name.trim() || 'Compte sans nom';
-const virable = (id) => state.expenses[id] || state.savings[id];
+const virable = (id) => state.expenses[id];
+const potsOf = (p) => sorted(state.pots).filter((x) => x.owner === p);
 function accountOf(itemId) {
   for (const [id, a] of Object.entries(state.accounts)) if (a.items.includes(itemId)) return { id, ...a };
   return null;
@@ -174,24 +194,18 @@ function compute() {
   const r = {};
   const accounts = sorted(state.accounts);
   const directOut = Object.entries(state.expenses).filter(([id]) => !accountOf(id));
-  const directSav = Object.entries(state.savings).filter(([id]) => !accountOf(id));
   for (const p of ['a', 'b']) {
     const x = { in: 0, out: 0, sav: 0, lines: [] };
     for (const acc of accounts) {
-      let v = 0;
-      for (const id of acc.items) {
-        if (state.expenses[id]) { const s = share(id, state.expenses[id], p); x.out += s; v += s; }
-        else if (state.savings[id]) { const s = share(id, state.savings[id], p); x.sav += s; v += s; }
-      }
+      const v = acc.items.reduce((t, id) => t + (state.expenses[id] ? share(id, state.expenses[id], p) : 0), 0);
       if (v > 0.004) x.lines.push({ name: accName(acc), value: v });
+      x.out += v;
     }
     const dOut = directOut.reduce((t, [id, e]) => t + share(id, e, p), 0);
-    const dSav = directSav.reduce((t, [id, e]) => t + share(id, e, p), 0);
     if (dOut > 0.004) x.lines.push({ name: 'Payé en direct', value: dOut });
-    if (dSav > 0.004) x.lines.push({ name: 'Épargne en direct', value: dSav });
     x.out += dOut;
-    x.sav += dSav;
-    x.virer = x.out + x.sav;
+    x.sav = Object.values(state.pots).reduce((t, k) => t + (k.owner === p ? num(k.amount) : 0), 0);
+    x.virer = x.out;
     x.in = Object.values(state.incomes).reduce((t, i) => t + incomeShare(i, p), 0);
     x.reste = x.in - x.virer;
     r[p] = x;
@@ -202,18 +216,30 @@ function compute() {
   return r;
 }
 
-function salarySums() {
-  const s = { a: 0, b: 0 };
+const r2 = (n) => Math.round(n * 100) / 100;
+// Photo du mois : paies (a, b), épargne par personne (sa, sb) et par petit compte (pots)
+function monthSums() {
+  const s = { a: 0, b: 0, sa: 0, sb: 0, pots: {} };
   for (const i of Object.values(state.incomes)) if (i.salary) { s.a += incomeShare(i, 'a'); s.b += incomeShare(i, 'b'); }
-  return { a: Math.round(s.a * 100) / 100, b: Math.round(s.b * 100) / 100 };
+  for (const [id, k] of Object.entries(state.pots)) {
+    const v = num(k.amount);
+    if (k.owner === 'a') s.sa += v; else s.sb += v;
+    if (v) s.pots[id] = r2(v);
+  }
+  return { a: r2(s.a), b: r2(s.b), sa: r2(s.sa), sb: r2(s.sb), pots: s.pots };
 }
-const historyPatch = () => ({ [`history.${state.month}`]: salarySums() });
+const salarySums = monthSums;
+const historyPatch = () => ({ [`history.${state.month}`]: monthSums() });
+const pastMonths = () => Object.keys(state.history).filter((ym) => ym < state.month);
+const potCumul = (id) => pastMonths().reduce((t, ym) => t + num(state.history[ym].pots?.[id]), 0) + num(state.pots[id]?.amount);
+const savCumul = (p) => pastMonths().reduce((t, ym) => t + num(state.history[ym][p === 'a' ? 'sa' : 'sb']), 0) + Object.values(state.pots).reduce((t, k) => t + (k.owner === p ? num(k.amount) : 0), 0);
 
 /* ---------- Rendu : accueil ---------- */
 
 let view = lsGet(VIEW_KEY) || 'foyer';
 
 function setView(v) {
+  if (v !== view) potsUnlocked = false;
   view = v;
   lsSet(VIEW_KEY, v);
   $$('.home-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
@@ -246,13 +272,17 @@ function renderFoyer(r) {
 
   $('#mini-people').innerHTML = ['a', 'b'].map((p) => {
     const x = r[p];
-    return `<button type="button" class="mini ${p}" data-view="${p}">
-      <span class="who">${esc(nm(p))}</span>
-      <span class="lbl">À virer</span>
-      <span class="val">${eur(x.virer)}</span>
-      <span class="sub">Reste <b class="${x.in > 0 && x.reste < 0 ? 'neg' : ''}">${x.in > 0 ? signed(x.reste) : '—'}</b></span>
-    </button>`;
+    return `<div class="mini-col">
+      <button type="button" class="mini ${p}" data-view="${p}">
+        <span class="who">${esc(nm(p))}</span>
+        <span class="lbl">À virer</span>
+        <span class="val">${eur(x.virer)}</span>
+        <span class="sub">Reste <b class="${x.in > 0 && x.reste < 0 ? 'neg' : ''}">${x.in > 0 ? signed(x.reste) : '—'}</b></span>
+      </button>
+      <button type="button" class="mini-sav" data-view="${p}"><span>Épargne</span><b>${eur(x.sav)}</b></button>
+    </div>`;
   }).join('');
+  $('#fold-total').textContent = eur(r.out);
 
   const accHtml = sorted(state.accounts).map((acc) => {
     const items = acc.items.map(virable).filter(Boolean);
@@ -268,20 +298,79 @@ function renderFoyer(r) {
   }).join('');
   $('#home-accounts').innerHTML = accHtml || '<div class="acc-empty">Aucun compte. Ajoute-en un dans le profil.</div>';
 
-  const unpaid = [...Object.values(state.expenses), ...Object.values(state.savings)].filter((e) => !e.payers.length && num(e.amount) > 0).length;
+  const unpaid = Object.values(state.expenses).filter((e) => !e.payers.length && num(e.amount) > 0).length;
   const notice = $('#home-notice');
   notice.hidden = !unpaid;
   if (unpaid) notice.textContent = `${unpaid} poste${unpaid > 1 ? 's' : ''} sans payeur, non compté${unpaid > 1 ? 's' : ''}. Choisis une pastille dans Postes.`;
 }
-$('#mini-people').addEventListener('click', (ev) => { const b = ev.target.closest('.mini'); if (b) setView(b.dataset.view); });
+$('#mini-people').addEventListener('click', (ev) => { const b = ev.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+
+let personBuilt = null;
+const LOCK_SMALL = (open) => `<button type="button" class="icon-btn lock-btn pots-lock ${open ? 'open' : ''}" aria-label="${open ? 'Verrouiller' : 'Modifier les épargnes'}">${open ? ICON_UNLOCK : ICON_LOCK}</button>`;
+
+function buildPerson(p) {
+  personBuilt = p;
+  $('#view-person').innerHTML = `
+    <article class="person solo ${p}">
+      <div class="who" id="pv-name"></div>
+      <div class="v-label" id="pv-label"></div>
+      <div class="amount" id="pv-virer"></div>
+      <div id="pv-lines"></div>
+    </article>
+    <div class="stats">
+      <div class="stat in"><span>Entrées</span><b id="pv-in"></b></div>
+      <div class="stat"><span>Reste</span><b id="pv-reste"></b></div>
+      <div class="stat sav wide"><div><span id="pv-sav-label">Part d'épargne</span><small id="pv-cumul"></small></div><b id="pv-sav"></b></div>
+    </div>
+    <div class="sec-head"><h2 class="h">Mes épargnes</h2><span id="pv-lock"></span></div>
+    <div class="pots" id="pv-pots"></div>
+    <h2 class="h" id="pv-in-title"></h2>
+    <div class="card rows" id="pv-incomes"></div>`;
+}
+
+function potHtml(k) {
+  const dis = potsUnlocked ? '' : 'disabled';
+  return `<div class="pot" data-id="${esc(k.id)}">
+    <input class="pot-name" type="text" value="${esc(k.label)}" placeholder="Nom" aria-label="Nom de l'épargne" autocomplete="off" ${dis}>
+    <label class="pot-amt"><input class="pot-amount" type="text" inputmode="decimal" value="${esc(amountText(k.amount))}" placeholder="0" aria-label="Montant ce mois-ci"><span>€</span></label>
+    <small class="pot-cumul">Cumul ${eur(potCumul(k.id))}</small>
+    <button type="button" class="icon-btn pot-del" aria-label="Supprimer">${ICON_X}</button>
+  </div>`;
+}
+
+function renderPots(p) {
+  const box = $('#pv-pots');
+  if (!box) return;
+  box.classList.toggle('edit', potsUnlocked);
+  box.innerHTML = potsOf(p).map(potHtml).join('') + '<button type="button" class="pot-add">+ Nouvelle épargne</button>';
+  $('#pv-lock').innerHTML = LOCK_SMALL(potsUnlocked);
+}
 
 function renderPerson(r, p) {
+  if (personBuilt !== p || !$('#pv-pots')) buildPerson(p);
   const x = r[p];
-  const lines = x.lines.length
+  $('#pv-name').textContent = nm(p);
+  $('#pv-label').textContent = `À virer en ${ymMonth(state.month)} (charges)`;
+  $('#pv-virer').textContent = eur(x.virer);
+  $('#pv-lines').innerHTML = x.lines.length
     ? `<ul>${x.lines.map((l) => `<li><span>${esc(l.name)}</span><span>${eur(l.value)}</span></li>`).join('')}</ul>`
     : '<div class="empty">Rien à virer</div>';
+  $('#pv-in').textContent = x.in > 0 ? eur(x.in) : '—';
+  const reste = $('#pv-reste');
+  reste.textContent = x.in > 0 ? signed(x.reste) : '—';
+  reste.classList.toggle('neg', x.in > 0 && x.reste < 0);
+  $('#pv-sav-label').textContent = `Part d'épargne · ${ymMonth(state.month)}`;
+  $('#pv-sav').textContent = eur(x.sav);
+  $('#pv-cumul').textContent = `Cumul depuis le début : ${eur(savCumul(p))}`;
+  $('#pv-in-title').textContent = `Entrées de ${nm(p)}`;
+
+  if (editingPots()) {
+    // pendant la saisie : on met juste à jour les cumuls
+    $$('#pv-pots .pot').forEach((el) => { const c = el.querySelector('.pot-cumul'); if (c && state.pots[el.dataset.id]) c.textContent = `Cumul ${eur(potCumul(el.dataset.id))}`; });
+  } else renderPots(p);
+
   const incomes = sorted(state.incomes).filter((i) => i.payers.includes(p));
-  const rows = incomes.length
+  $('#pv-incomes').innerHTML = incomes.length
     ? incomes.map((i) => {
       const common = i.payers.length === 2;
       const label = i.label.trim() || 'Entrée';
@@ -290,23 +379,53 @@ function renderPerson(r, p) {
       return `<div class="row"><span>${esc(label)}${tag ? `<small>${esc(tag)}</small>` : ''}</span>${val}</div>`;
     }).join('')
     : '<div class="empty">Aucune entrée.</div>';
-
-  $('#view-person').innerHTML = `
-    <article class="person solo ${p}">
-      <div class="who">${esc(nm(p))}</div>
-      <div class="v-label">À virer en ${esc(ymMonth(state.month))}</div>
-      <div class="amount">${eur(x.virer)}</div>
-      ${lines}
-    </article>
-    <div class="stats">
-      <div class="stat in"><span>Entrées</span><b>${x.in > 0 ? eur(x.in) : '—'}</b></div>
-      <div class="stat"><span>Reste</span><b class="${x.in > 0 && x.reste < 0 ? 'neg' : ''}">${x.in > 0 ? signed(x.reste) : '—'}</b></div>
-      <div class="stat"><span>Part des sorties</span><b>${eur(x.out)}</b></div>
-      <div class="stat sav"><span>Part d'épargne</span><b>${eur(x.sav)}</b></div>
-    </div>
-    <h2 class="h">Entrées de ${esc(nm(p))}</h2>
-    <div class="card rows">${rows}</div>`;
 }
+
+const editingPots = () => { const el = document.activeElement; return el && el.matches('input') && el.closest('#pv-pots'); };
+
+const viewPerson = $('#view-person');
+viewPerson.addEventListener('input', (ev) => {
+  const el = ev.target.closest('.pot');
+  if (!el || !state.pots[el.dataset.id]) return;
+  const id = el.dataset.id;
+  if (ev.target.classList.contains('pot-name')) patch({ [`pots.${id}.label`]: ev.target.value });
+  if (ev.target.classList.contains('pot-amount')) {
+    const pp = { [`pots.${id}.amount`]: num(ev.target.value) };
+    applyPatch(state, pp);
+    Object.assign(pp, historyPatch());
+    patch(pp);
+  }
+});
+viewPerson.addEventListener('change', (ev) => {
+  const el = ev.target.closest('.pot');
+  if (el && ev.target.classList.contains('pot-amount') && state.pots[el.dataset.id]) ev.target.value = amountText(state.pots[el.dataset.id].amount);
+});
+viewPerson.addEventListener('click', (ev) => {
+  if (ev.target.closest('.pots-lock')) { potsUnlocked = !potsUnlocked; renderPots(view); return; }
+  if (ev.target.closest('.pot-add')) {
+    const id = uid();
+    potsUnlocked = true;
+    patch({ [`pots.${id}`]: { label: '', owner: view, amount: 0, order: nextOrder(state.pots) } });
+    renderPots(view);
+    const input = $(`.pot[data-id="${id}"] .pot-name`);
+    if (input) { input.focus(); input.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    return;
+  }
+  const del = ev.target.closest('.pot-del');
+  if (del) {
+    const id = del.closest('.pot').dataset.id;
+    const k = state.pots[id];
+    if (!k || !confirm(`Supprimer l'épargne « ${k.label.trim() || 'sans nom'} » ? Son historique reste dans les totaux.`)) return;
+    const pp = { [`pots.${id}`]: DEL };
+    applyPatch(state, pp);
+    Object.assign(pp, historyPatch());
+    patch(pp);
+    renderPots(view);
+    return;
+  }
+  const pot = ev.target.closest('.pot');
+  if (pot && !potsUnlocked && ev.target.closest('.pot-name')) pulseLock(viewPerson.querySelector('.sec-head'));
+});
 
 /* ---------- Rendu : historique des paies ---------- */
 
@@ -314,7 +433,7 @@ function renderHistory() {
   const months = new Set(Object.keys(state.history));
   months.add(state.month);
   const list = [...months].sort().reverse();
-  const val = (ym) => (ym === state.month ? salarySums() : state.history[ym] || { a: 0, b: 0 });
+  const val = (ym) => (ym === state.month ? monthSums() : state.history[ym] || { a: 0, b: 0, sa: 0, sb: 0 });
   const max = Math.max(1, ...list.map((ym) => { const h = val(ym); return h.a + h.b; }));
 
   const rows = list.map((ym, i) => {
@@ -335,9 +454,10 @@ function renderHistory() {
       </div>
       ${total > 0 ? `<div class="h-bar"><span class="ha" style="width:${(h.a / max) * 100}%"></span><span class="hb" style="width:${(h.b / max) * 100}%"></span></div>
       <div class="h-sub"><span><i class="pin a"></i>${esc(nm('a'))} ${eur(h.a)}</span><span><i class="pin b"></i>${esc(nm('b'))} ${eur(h.b)}</span>${delta}</div>` : ''}
+      ${num(h.sa) + num(h.sb) > 0 ? `<div class="h-sav"><span>Épargne ${esc(ymMonth(ym))}</span><span>${esc(nm('a'))} <b>${eur(num(h.sa))}</b></span><span>${esc(nm('b'))} <b>${eur(num(h.sb))}</b></span><span class="t"><b>${eur(num(h.sa) + num(h.sb))}</b></span></div>` : ''}
     </div>`;
   }).join('');
-  $('#history-list').innerHTML = `<h3>Historique des paies</h3>${rows}`;
+  $('#history-list').innerHTML = `<h3>Historique des paies et de l'épargne</h3>${rows}`;
 }
 
 /* ---------- Rendu : postes ---------- */
@@ -389,7 +509,6 @@ function renderTotals() {
   const sum = (o) => Object.values(o).reduce((t, x) => t + num(x.amount), 0);
   $('#seg-in').textContent = eur(sum(state.incomes));
   $('#seg-out').textContent = eur(sum(state.expenses));
-  $('#seg-sav').textContent = eur(sum(state.savings));
   $('#postes-month').textContent = `${ymLabel(state.month)} · paies ${deMois(ymPrev(state.month))}`;
 }
 
@@ -399,7 +518,7 @@ function checkHtml(x, acc, locked) {
   const other = accountOf(x.id);
   const inThis = other && other.id === acc.id;
   const hint = other && !inThis ? `<small>dans ${esc(accName(other))}</small>` : '';
-  const kind = state.savings[x.id] ? '<span class="kind">épargne</span>' : '';
+  const kind = '';
   return `<label class="check">
     <input type="checkbox" class="acc-item" value="${esc(x.id)}" ${inThis ? 'checked' : ''} ${locked ? 'disabled' : ''}>
     <span class="lbl">${esc(x.label.trim() || 'Sans nom')}${kind}${hint}</span>
@@ -409,7 +528,7 @@ function checkHtml(x, acc, locked) {
 
 function accountHtml(acc) {
   const open = unlockedAccounts.has(acc.id);
-  const all = [...sorted(state.expenses), ...sorted(state.savings)];
+  const all = sorted(state.expenses);
   const mine = acc.items.map((id) => { const x = virable(id); return x ? { id, ...x } : null; }).filter(Boolean);
   const others = all.filter((x) => !acc.items.includes(x.id));
   const dis = open ? '' : 'disabled';
@@ -454,14 +573,13 @@ function renderNames() {
 let listsDirty = false;
 const editing = () => {
   const el = document.activeElement;
-  return el && el.matches('input') && el.closest('#income-list, #expense-list, #saving-list, #account-list');
+  return el && el.matches('input') && el.closest('#income-list, #expense-list, #account-list');
 };
 function renderLists() {
   if (editing()) { listsDirty = true; return; }
   listsDirty = false;
   renderItems('in', '#income-list');
   renderItems('out', '#expense-list');
-  renderItems('sav', '#saving-list');
   renderAccounts();
 }
 document.addEventListener('focusout', () => setTimeout(() => { if (listsDirty && !editing()) renderLists(); }, 0));
@@ -565,7 +683,6 @@ function bindList(listEl, kind) {
 }
 bindList($('#income-list'), 'in');
 bindList($('#expense-list'), 'out');
-bindList($('#saving-list'), 'sav');
 
 function addItem(kind) {
   const coll = COLL[kind];
@@ -579,7 +696,6 @@ function addItem(kind) {
 }
 $('#add-income').addEventListener('click', () => addItem('in'));
 $('#add-expense').addEventListener('click', () => addItem('out'));
-$('#add-saving').addEventListener('click', () => addItem('sav'));
 
 function setSegment(seg) {
   $$('.segment button').forEach((b) => b.classList.toggle('active', b.dataset.seg === seg));
@@ -587,7 +703,7 @@ function setSegment(seg) {
   lsSet(SEG_KEY, seg);
 }
 $$('.segment button').forEach((b) => b.addEventListener('click', () => setSegment(b.dataset.seg)));
-setSegment(['in', 'out', 'sav'].includes(lsGet(SEG_KEY)) ? lsGet(SEG_KEY) : 'in');
+setSegment(['in', 'out'].includes(lsGet(SEG_KEY)) ? lsGet(SEG_KEY) : 'in');
 
 /* ---------- Événements : profil ---------- */
 
@@ -729,11 +845,12 @@ function checkRollover() {
   const now = ymOf();
   if (state.month === now) return;
   const pp = {};
-  const sums = salarySums();
-  if (sums.a + sums.b > 0) pp[`history.${state.month}`] = sums;
+  const sums = monthSums();
+  if (sums.a + sums.b + sums.sa + sums.sb > 0) pp[`history.${state.month}`] = sums;
   pp.month = now;
   if (state.history[now]) pp[`history.${now}`] = DEL;
   for (const [id, i] of Object.entries(state.incomes)) if (i.salary) pp[`incomes.${id}.amount`] = 0;
+  for (const id of Object.keys(state.pots)) pp[`pots.${id}.amount`] = 0;
   patch(pp, { lists: true });
 }
 
@@ -760,7 +877,12 @@ function openReminder(salaries) {
       <input type="text" inputmode="decimal" value="${esc(amountText(i.amount))}" placeholder="0">
       <span class="e">€</span>
     </label>`;
-  }).join('');
+  }).join('') + (Object.keys(state.pots).length ? `<div class="modal-sub">Épargne ${esc(deMois(state.month))}</div>` + ['a', 'b'].flatMap((p) => potsOf(p).map((k) => `<label class="modal-field sav" data-pot="${esc(k.id)}">
+      <span class="pin ${p}"></span>
+      <span class="lbl">${esc(k.label.trim() || 'Épargne')} · ${esc(nm(p))}</span>
+      <input type="text" inputmode="decimal" value="${esc(amountText(k.amount))}" placeholder="0">
+      <span class="e">€</span>
+    </label>`)).join('') : '');
   $('#modal').hidden = false;
 }
 
@@ -772,7 +894,8 @@ $('#modal-later').addEventListener('click', closeReminder);
 $('#modal-save').addEventListener('click', () => {
   const pp = {};
   $$('.modal-field').forEach((f) => {
-    if (state.incomes[f.dataset.id]) pp[`incomes.${f.dataset.id}.amount`] = num($('input', f).value);
+    if (f.dataset.id && state.incomes[f.dataset.id]) pp[`incomes.${f.dataset.id}.amount`] = num($('input', f).value);
+    if (f.dataset.pot && state.pots[f.dataset.pot]) pp[`pots.${f.dataset.pot}.amount`] = num($('input', f).value);
   });
   applyPatch(state, pp);
   Object.assign(pp, historyPatch());
@@ -877,6 +1000,7 @@ function relock() {
   // On reverrouille les écrans quittés (après stabilisation du swipe)
   if (current !== 0 && unlockedItems.size) { unlockedItems.clear(); renderLists(); }
   if (current !== 2 && unlockedAccounts.size) { unlockedAccounts.clear(); renderAccounts(); }
+  if (current !== 1 && potsUnlocked) { potsUnlocked = false; if (view !== 'foyer') renderPots(view); }
 }
 function setActive(i) {
   if (i !== current) { clearTimeout(relockTimer); relockTimer = setTimeout(relock, 600); }
@@ -1002,10 +1126,17 @@ async function initRemote() {
   }
 
   function receive(snap) {
-    state = normalize(snap.data());
+    const raw = snap.data();
+    state = normalize(raw);
     applyPatch(state, pending);
     saveLocal();
     renderAll();
+    if (raw.savings && !snap.metadata.fromCache) {
+      // Reprise lot 3 → lot 4 : l'épargne devient des petits comptes personnels
+      const pp = { savings: DEL, pots: state.pots };
+      for (const [id, a] of Object.entries(state.accounts)) pp[`accounts.${id}.items`] = a.items;
+      remote.push(pp);
+    }
   }
 
   remote = {
