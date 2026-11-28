@@ -1,15 +1,30 @@
 rules_version = '2';
 
-// Règles Firestore d'Ostel : à coller dans la console Firebase
-// (Firestore Database → Règles), en remplaçant l'adresse par la vôtre.
-// Seules les adresses listées, et validées, peuvent lire et modifier le foyer.
+// Règles Firestore d'Ostel (multi-foyers) : à coller dans la console Firebase
+// (Firestore Database → Règles), puis Publier.
+//
+// Chaque foyer contient la liste des adresses de ses membres (champ « members »).
+// Une personne connectée ne peut lire et modifier que le foyer où figure son adresse.
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function connecte() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
     match /foyers/{foyerId} {
-      allow read, write: if request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email in ['adresse.commune@gmail.com'];
+      allow read, update: if connecte() && request.auth.token.email in resource.data.members;
+      allow create: if connecte() && request.auth.token.email in request.resource.data.members;
+      allow delete: if false;
+    }
+
+    // Reprise du foyer créé avant le lot 6 : ces adresses gardent l'accès à l'ancien
+    // document le temps qu'il reçoive sa liste de membres (automatique à la connexion).
+    // Remplace les deux adresses par les vôtres, en minuscules.
+    match /foyers/foyer {
+      allow read, update: if connecte()
+        && request.auth.token.email in ['ton.adresse@gmail.com', 'son.adresse@gmail.com'];
     }
   }
 }

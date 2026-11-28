@@ -98,6 +98,9 @@
       <div id="account-list" class="stack"></div>
       <button class="btn-add" id="add-account" type="button">+ Ajouter un compte</button>
 
+      <h2 class="h" id="members-title" hidden>Membres du foyer</h2>
+      <div class="card data" id="members-box" hidden></div>
+
       <h2 class="h">Synchronisation</h2>
       <div class="card data" id="cloud-box"></div>
 
@@ -180,6 +183,24 @@
         <button type="button" class="btn primary" id="auth-verified">J'ai validé mon adresse</button>
         <button type="button" class="btn link" id="auth-resend">Renvoyer l'e-mail</button>
         <button type="button" class="btn link" id="auth-out">Changer de compte</button>
+      </div>
+
+      <div id="auth-foyer" hidden>
+        <p class="auth-who" id="foyer-who"></p>
+        <div class="auth-box">
+          <h2>Créer votre foyer</h2>
+          <div class="auth-form">
+            <input type="text" id="foyer-name-a" placeholder="Ton prénom" autocomplete="given-name">
+            <input type="text" id="foyer-name-b" placeholder="Prénom de ton conjoint">
+            <button type="button" class="btn primary" id="foyer-create">Créer le foyer</button>
+          </div>
+        </div>
+        <div class="auth-box">
+          <h2>Ton conjoint l'a déjà créé ?</h2>
+          <p>Demande-lui de t'ajouter dans <b>Profil → Membres du foyer</b> avec cette adresse, puis :</p>
+          <button type="button" class="btn ghost" id="foyer-retry">J'ai été ajouté, réessayer</button>
+        </div>
+        <button type="button" class="btn link" id="foyer-out">Changer de compte</button>
       </div>
 
       <p class="auth-msg" id="auth-msg" hidden></p>

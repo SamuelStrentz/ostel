@@ -827,3 +827,21 @@ body:not([data-screen="1"]) .sheet { opacity: 0; pointer-events: none; transform
 .ex.locked .ex-top { opacity: 1; }
 .ex.locked .ex-label, .ex.locked .ex-amount-wrap { opacity: .7; }
 .ex-top .lock-btn { margin-right: -4px; }
+
+/* =================== Lot 6 =================== */
+#auth-foyer[hidden] { display: none; }
+#auth-foyer { text-align: left; display: flex; flex-direction: column; gap: 12px; }
+.auth-who { text-align: center; font-size: 13px; color: var(--muted); margin: 0; }
+.auth-box { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px; }
+.auth-box h2 { font-size: 16px; margin: 0 0 10px; }
+.auth-box p { font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height: 1.45; }
+
+.member { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 10px 16px; font-size: 14px; }
+.member + .member { border-top: 1px solid var(--line); }
+.member span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member small { color: var(--muted); }
+.invite { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.invite input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 16px; outline: none; background: var(--bg); }
+.invite .btn { width: auto; padding: 10px 14px; font-size: 14px; }
+.members-note { font-size: 12px; color: var(--muted); margin: 0; padding: 0 16px 12px; }
+#members-box[hidden], #members-title[hidden] { display: none; }

@@ -72,6 +72,24 @@ function defaultState() {
   };
 }
 
+function starterState(a, b) {
+  const base = [['Loyer', 0], ['Électricité & gaz', 0], ['Eau', 0], ['Internet', 0], ['Assurance habitation', 0], ['Courses', 0]];
+  const ids = base.map(() => uid());
+  return {
+    version: 2,
+    month: ymOf(),
+    people: { a: a || '', b: b || '' },
+    incomes: {
+      [uid()]: { label: 'Salaire', amount: 0, payers: ['a'], salary: true, order: 0 },
+      [uid()]: { label: 'Salaire', amount: 0, payers: ['b'], salary: true, order: 1 },
+    },
+    expenses: Object.fromEntries(base.map(([label, amount], i) => [ids[i], { label, amount, payers: ['a', 'b'], order: i }])),
+    pots: {},
+    accounts: { [uid()]: { name: 'Compte joint', split: 50, items: ids, order: 0 } },
+    history: {},
+  };
+}
+
 function fromV1(s) {
   const d = defaultState();
   const expenses = {};
@@ -1128,16 +1146,21 @@ async function initRemote() {
   auth.languageCode = 'fr';
   let db;
   try { db = S.initializeFirestore(app, { localCache: S.persistentLocalCache() }); } catch (e) { db = S.getFirestore(app); }
-  const ref = S.doc(db, 'foyers', FOYER_ID);
+  const foyers = S.collection(db, 'foyers');
 
+  let ref = null;          // document du foyer de l'utilisateur connecté
+  let members = [];        // adresses autorisées sur ce foyer
   let pending = {};
   let timer = null;
   let unsub = null;
   const toFirestore = (v) => (v === DEL ? S.deleteField() : v);
+  const myEmail = () => ((auth.currentUser && auth.currentUser.email) || '').toLowerCase();
+  const savedKey = () => `ostel-foyer-${auth.currentUser ? auth.currentUser.uid : ''}`;
 
   function flush() {
     clearTimeout(timer);
     timer = null;
+    if (!ref) return Promise.resolve();
     const p = pending;
     pending = {};
     const args = [];
@@ -1149,12 +1172,13 @@ async function initRemote() {
 
   function receive(snap) {
     const raw = snap.data();
+    members = Array.isArray(raw.members) ? raw.members : [];
     state = normalize(raw);
     applyPatch(state, pending);
     saveLocal();
     renderAll();
+    renderMembers();
     if (raw.savings && !snap.metadata.fromCache) {
-      // Reprise lot 3 → lot 4 : l'épargne devient des petits comptes personnels
       const pp = { savings: DEL, pots: state.pots };
       for (const [id, a] of Object.entries(state.accounts)) pp[`accounts.${id}.items`] = a.items;
       remote.push(pp);
@@ -1173,10 +1197,11 @@ async function initRemote() {
       timer = setTimeout(() => flush().catch(() => {}), 350);
     },
     setAll(s) {
+      if (!ref) return;
       pending = {};
       clearTimeout(timer);
       setSync('pending');
-      S.setDoc(ref, JSON.parse(JSON.stringify(s))).catch((e) => { console.error(e); setSync('error'); });
+      S.setDoc(ref, { ...JSON.parse(JSON.stringify(s)), members }).catch((e) => { console.error(e); setSync('error'); });
     },
     async syncNow() {
       await flush();
@@ -1186,10 +1211,18 @@ async function initRemote() {
       setSync('ok');
       checkRollover();
     },
+    async invite(email) {
+      await S.updateDoc(ref, { members: S.arrayUnion(email) });
+    },
+    async uninvite(email) {
+      await S.updateDoc(ref, { members: S.arrayRemove(email) });
+    },
     flush,
     signOut() {
       flush().catch(() => {});
       if (unsub) unsub();
+      unsub = null;
+      ref = null;
       F.signOut(auth);
     },
   };
@@ -1202,13 +1235,80 @@ async function initRemote() {
   addEventListener('online', () => setSync(syncState.status === 'offline' ? 'ok' : syncState.status));
   addEventListener('offline', () => setSync('offline'));
 
+  /* --- Membres du foyer (Profil) --- */
+  function renderMembers() {
+    const box = $('#members-box');
+    $('#members-title').hidden = !ref;
+    box.hidden = !ref;
+    if (!ref) return;
+    const me = myEmail();
+    box.innerHTML = members.map((m) => `<div class="member"><span>${esc(m)}${m === me ? ' <small>(toi)</small>' : ''}</span>${m === me ? '' : `<button type="button" class="icon-btn member-del" data-email="${esc(m)}" aria-label="Retirer">${ICON_X}</button>`}</div>`).join('')
+      + `<form class="invite" id="invite-form"><input type="email" id="invite-email" placeholder="Adresse du conjoint" autocomplete="off" required><button type="submit" class="btn primary">Inviter</button></form>`
+      + '<p class="members-note">Chaque membre se connecte avec son adresse et voit les données de ce foyer.</p>';
+  }
+  $('#members-box').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const email = $('#invite-email').value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Adresse e-mail invalide'); return; }
+    try { await remote.invite(email); toast(`${email} peut maintenant se connecter`); }
+    catch (e) { toast('Invitation impossible (connexion ?)'); }
+  });
+  $('#members-box').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('.member-del');
+    if (!b) return;
+    if (!confirm(`Retirer ${b.dataset.email} du foyer ? Cette adresse n'aura plus accès aux données.`)) return;
+    try { await remote.uninvite(b.dataset.email); } catch (e) { toast('Impossible de retirer ce membre'); }
+  });
+
+  /* --- Trouver le foyer de l'utilisateur --- */
+  async function findFoyer() {
+    const email = myEmail();
+    const res = await S.getDocs(S.query(foyers, S.where('members', 'array-contains', email)));
+    if (!res.empty) {
+      const ids = res.docs.map((d) => d.id);
+      const saved = lsGet(savedKey());
+      return ids.includes(saved) ? saved : ids[0];
+    }
+    // Reprise du foyer créé avant le lot 6 (document unique, sans liste de membres)
+    try {
+      const legacy = S.doc(db, 'foyers', FOYER_ID);
+      const snap = await S.getDocFromServer(legacy);
+      if (snap.exists()) {
+        await S.updateDoc(legacy, { members: S.arrayUnion(email) });
+        return FOYER_ID;
+      }
+    } catch (e) { /* pas d'accès à l'ancien foyer : normal pour un nouveau couple */ }
+    return null;
+  }
+
+  async function connect(retry = false) {
+    showAuth('loading');
+    let id = lsGet(savedKey());
+    if (!id || retry) {
+      try { id = await findFoyer(); }
+      catch (e) {
+        console.error(e);
+        if (!id) { showAuth('foyer'); authMsg(navigator.onLine ? 'Impossible de vérifier ton foyer. Réessaie.' : 'Pas de connexion internet.'); return; }
+      }
+    }
+    if (!id) { showAuth('foyer'); return; }
+    lsSet(savedKey(), id);
+    ref = S.doc(foyers, id);
+    $('#auth').hidden = true;
+    authMsg('');
+    setSync(navigator.onLine ? 'pending' : 'offline');
+    startSync();
+  }
+
   function startSync() {
     if (unsub) unsub();
     ready = false;
+    let retried = false;
     unsub = S.onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
       if (!snap.exists()) {
         if (snap.metadata.fromCache) return;
-        S.setDoc(ref, JSON.parse(JSON.stringify(state))).catch((e) => { console.error(e); setSync('error'); });
+        lsSet(savedKey(), '');
+        if (!retried) { retried = true; connect(true); }
         return;
       }
       receive(snap);
@@ -1221,38 +1321,66 @@ async function initRemote() {
     }, (err) => {
       console.error(err);
       if (err.code === 'permission-denied') {
-        showAuth('denied');
-        authMsg(`Le compte ${auth.currentUser && auth.currentUser.email ? auth.currentUser.email + ' ' : ''}n'a pas accès au foyer. Vérifie l'adresse dans les règles Firestore.`);
+        // Retiré du foyer ou foyer mémorisé invalide : on cherche à nouveau
+        if (unsub) unsub();
+        unsub = null;
+        ref = null;
+        lsSet(savedKey(), '');
+        renderMembers();
+        connect(true);
       } else setSync('error');
     });
   }
 
   function showAuth(mode) {
     $('#auth').hidden = false;
-    $('#auth-main').hidden = mode === 'verify';
-    $('#auth-verify').hidden = mode !== 'verify' && mode !== 'denied';
-    $('#auth-verified').hidden = mode !== 'verify';
-    $('#auth-resend').hidden = mode !== 'verify';
-    $('#auth-sub').textContent = mode === 'verify'
-      ? 'Un lien de validation a été envoyé à ton adresse. Clique dessus, puis reviens ici.'
-      : 'Connecte-toi pour retrouver les données du foyer sur tous vos téléphones.';
+    $('#auth-main').hidden = mode !== 'login';
+    $('#auth-verify').hidden = mode !== 'verify';
+    $('#auth-foyer').hidden = mode !== 'foyer';
+    const sub = {
+      login: 'Connecte-toi pour retrouver les données du foyer sur tous vos téléphones.',
+      verify: 'Un lien de validation a été envoyé à ton adresse. Clique dessus, puis reviens ici.',
+      foyer: 'Aucun foyer n\'est encore associé à ton adresse.',
+      loading: 'Recherche de ton foyer…',
+    }[mode];
+    $('#auth-sub').textContent = sub;
+    if (mode === 'foyer') $('#foyer-who').textContent = `Connecté : ${myEmail()}`;
   }
+
+  $('#foyer-create').addEventListener('click', async () => {
+    const a = $('#foyer-name-a').value.trim();
+    const b = $('#foyer-name-b').value.trim();
+    if (!a) { authMsg('Indique au moins ton prénom.'); return; }
+    authMsg('');
+    try {
+      const newRef = S.doc(foyers);
+      const fresh = starterState(a, b);
+      await S.setDoc(newRef, { ...fresh, members: [myEmail()] });
+      state = normalize(fresh);
+      saveLocal();
+      lsSet(savedKey(), newRef.id);
+      connect();
+      setTimeout(() => toast('Foyer créé. Invite ton conjoint depuis le Profil.'), 600);
+    } catch (e) { console.error(e); authMsg('Création impossible. Vérifie ta connexion.'); }
+  });
+  $('#foyer-retry').addEventListener('click', () => { authMsg(''); connect(true); });
+  $('#foyer-out').addEventListener('click', () => { authMsg(''); F.signOut(auth); });
 
   F.onAuthStateChanged(auth, (user) => {
     syncState.user = user;
     if (!user) {
       if (unsub) { unsub(); unsub = null; }
+      ref = null;
       pending = {};
+      members = [];
+      renderMembers();
       showAuth('login');
       setSync('offline');
       return;
     }
     const passwordOnly = user.providerData.every((p) => p.providerId === 'password');
     if (passwordOnly && !user.emailVerified) { showAuth('verify'); return; }
-    $('#auth').hidden = true;
-    authMsg('');
-    setSync(navigator.onLine ? 'pending' : 'offline');
-    startSync();
+    connect();
   });
 
   F.getRedirectResult(auth).catch((e) => authMsg(authError(e)));
@@ -1298,12 +1426,8 @@ async function initRemote() {
     if (!auth.currentUser) return;
     await auth.currentUser.reload();
     await auth.currentUser.getIdToken(true);
-    if (auth.currentUser.emailVerified) {
-      $('#auth').hidden = true;
-      authMsg('');
-      syncState.user = auth.currentUser;
-      startSync();
-    } else authMsg('L\'adresse n\'est pas encore validée. Vérifie tes e-mails (et les spams).');
+    if (auth.currentUser.emailVerified) { authMsg(''); syncState.user = auth.currentUser; connect(); }
+    else authMsg('L\'adresse n\'est pas encore validée. Vérifie tes e-mails (et les spams).');
   });
   $('#auth-resend').addEventListener('click', async () => {
     try { await F.sendEmailVerification(auth.currentUser); authMsg('E-mail renvoyé.', true); }

@@ -24,7 +24,9 @@ Sans configuration, l'appli fonctionne en local. Pour la partager :
 2. **Ajouter une appli Web** (icône `</>`), copier le bloc `firebaseConfig` et le coller dans `firebase-config.js` à la place de `null`.
 3. **Authentication** → Commencer → activer **Google** et **Adresse e-mail/Mot de passe**. Dans Paramètres → Domaines autorisés, ajouter `<utilisateur>.github.io`.
 4. **Firestore Database** → Créer une base (région `europe-west`, mode production).
-5. **Règles** : coller le contenu de `firestore.rules` en remplaçant l'adresse par la vôtre (en minuscules), puis Publier.
-6. Déployer, puis se connecter sur chaque téléphone avec le même compte.
+5. **Règles** : coller le contenu de `firestore.rules` (en remplaçant les deux adresses du bloc de reprise), puis Publier.
+6. Déployer, puis se connecter.
 
-Le premier téléphone connecté envoie ses données et crée le foyer ; les suivants le récupèrent.
+### Plusieurs foyers
+
+Chaque foyer est un document `foyers/<id>` avec la liste des adresses de ses membres. À la première connexion, une personne sans foyer peut en créer un ; elle invite ensuite son conjoint dans Profil → Membres du foyer. Chacun ne voit que son foyer. Le foyer créé avant le lot 6 (document `foyers/foyer`) est repris automatiquement : il reçoit sa liste de membres à la première connexion.
