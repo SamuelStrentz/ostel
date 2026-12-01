@@ -981,3 +981,93 @@ body.fiscal-open .tabs, body.fiscal-open .sheet { visibility: hidden; }
 .lexique dl { margin: 0 0 14px; font-size: 13px; }
 .lexique dt { font-weight: 600; margin-top: 8px; }
 .lexique dd { margin: 2px 0 0; color: var(--muted); line-height: 1.4; }
+
+/* =================== Lot 8 =================== */
+.fiscal-head { flex-wrap: nowrap; }
+.fh-title { flex: 1; min-width: 0; }
+.fh-title h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 20px; }
+.vue-toggle { display: flex; background: #e6ecf4; border-radius: 10px; padding: 3px; gap: 2px; flex: 0 0 auto; }
+.vue-toggle button { border: 0; background: transparent; border-radius: 8px; padding: 6px 9px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.vue-toggle button.active { background: var(--surface); color: var(--out); box-shadow: 0 1px 3px rgba(28,42,59,.1); }
+
+.share-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  padding: 10px 14px; margin-top: 10px;
+}
+.share-row[hidden] { display: none; }
+.share-row b { display: block; font-size: 14px; font-weight: 600; }
+.share-row small { display: block; font-size: 12px; color: var(--muted); }
+.switch { position: relative; width: 46px; height: 28px; flex: 0 0 46px; }
+.switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch i { position: absolute; inset: 0; border-radius: 999px; background: #cfd9e6; transition: background .2s; }
+.switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .2s; }
+.switch input:checked + i { background: var(--in); }
+.switch input:checked + i::after { transform: translateX(18px); }
+.iam { font-size: 12px; color: var(--muted); text-align: center; margin: 10px 0 0; }
+.link-btn { border: 0; background: none; color: var(--accent); font-size: 12px; padding: 0; text-decoration: underline; }
+
+.fprivate { margin-top: 18px; padding: 28px 20px; text-align: center; }
+.fprivate[hidden], #fiscal-content[hidden] { display: none; }
+.fpriv .fp-ico { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: var(--accent-soft); margin-bottom: 10px; }
+.fpriv .fp-ico svg { width: 22px; height: 22px; stroke: var(--out); stroke-width: 2; fill: none; }
+.fpriv b { display: block; font-size: 16px; }
+.fpriv p { color: var(--muted); font-size: 14px; margin: 6px 0 0; line-height: 1.45; }
+
+/* Années repliables */
+details.fyear { padding: 0 14px; }
+details.fyear > summary { list-style: none; cursor: pointer; padding: 14px 0; margin: 0; display: flex; align-items: baseline; gap: 8px; }
+details.fyear > summary::-webkit-details-marker { display: none; }
+details.fyear > summary span { margin-left: auto; }
+details.fyear > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); margin-left: 8px; transition: transform .2s; align-self: center; }
+details.fyear[open] > summary::after { transform: rotate(-135deg); }
+details.fyear[open] { padding-bottom: 6px; }
+.fs.etat b { color: var(--b); }
+.tax-btn { margin: 8px 0 8px; background: var(--accent-soft); color: var(--out); }
+
+/* Vue simplifiée du tableau : colonnes plus larges */
+.ftable.simple .f-in { width: 110px; }
+.ftable tr.year-start td, .ftable tr.year-start th { border-bottom: 2px solid #cdd8e6; }
+.ftable-wrap.locked .f-in { color: #4a5a6e; }
+.ftable-wrap.locked .f-in.auto { color: var(--accent); }
+.ftable-wrap.locked .f-in.nap { color: var(--ink); }
+.f-in:disabled { -webkit-text-fill-color: currentColor; opacity: 1; }
+.ftable-wrap .f-in.nap:disabled { font-weight: 700; }
+
+.fadd-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.fadd-row[hidden] { display: none; }
+.fadd-row .btn-add { margin-top: 0; }
+.btn-add.imp { border-style: solid; border-color: transparent; background: var(--accent-soft); }
+.btn-add:disabled { opacity: .6; }
+
+/* Fenêtres : identité, import, impôt */
+.modal { z-index: 22; }
+.who-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.who-btn { display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); }
+.who-btn.a { color: var(--a); } .who-btn.b { color: var(--b); }
+.who-btn .pin { display: inline-block; }
+.imp-list, #tax-body { margin-bottom: 16px; }
+.tax-intro { font-size: 13px !important; margin-bottom: 10px !important; }
+.tax-line { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 14px; border-bottom: 1px solid var(--line); }
+.tax-line span { color: var(--muted); }
+.tax-line b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tax-line.sub b { color: var(--muted); font-weight: 500; }
+.tax-line.total b { font-size: 16px; color: var(--out); }
+.tax-result { margin: 14px 0 10px; border-radius: 16px; padding: 14px 16px; text-align: center; }
+.tax-result.back { background: var(--in-tint); }
+.tax-result.due { background: var(--b-tint); }
+.tax-result span { display: block; font-size: 13px; color: var(--muted); }
+.tax-result b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.tax-result.back b { color: var(--in); }
+.tax-result.due b { color: var(--b); }
+.tax-result small { font-size: 12px; color: var(--muted); }
+.tax-note { font-size: 11px !important; color: var(--muted); line-height: 1.45; margin: 6px 0 0 !important; }
+.modal-actions.one { grid-template-columns: 1fr; }
+
+.fchart-legend .ls i { background: #9db3d6; }
+.s-sb polyline { stroke: #9db3d6; stroke-dasharray: 4 3; } .s-sb circle { fill: #9db3d6; }
+.fh-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fiscal-head { align-items: flex-end; }
+.fh-title h1 { font-size: 22px; white-space: normal; }
+.fchart-legend { flex-wrap: wrap; row-gap: 4px; }
+.fchart-legend > span { white-space: nowrap; }

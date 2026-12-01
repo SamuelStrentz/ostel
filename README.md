@@ -30,3 +30,9 @@ Sans configuration, l'appli fonctionne en local. Pour la partager :
 ### Plusieurs foyers
 
 Chaque foyer est un document `foyers/<id>` avec la liste des adresses de ses membres. À la première connexion, une personne sans foyer peut en créer un ; elle invite ensuite son conjoint dans Profil → Membres du foyer. Chacun ne voit que son foyer. Le foyer créé avant le lot 6 (document `foyers/foyer`) est repris automatiquement : il reçoit sa liste de membres à la première connexion.
+
+### Mode optimisation fiscale
+
+Profil → Outils. Chaque personne a ses bulletins dans un document privé `foyers/<foyer>/fiscal/<a|b>` (propriétaire = son adresse), partageable en lecture avec l'autre membre via un interrupteur. Vue simple ou détaillée, années repliables, simulation d'impôt (barème 2026 sur revenus 2025, abattement 10 %, décote, 1 part).
+
+L'import d'une fiche de paie PDF se fait sur le téléphone avec pdf.js (chargé depuis jsDelivr) : le fichier n'est ni envoyé ni conservé, seuls les montants reconnus sont enregistrés après validation.

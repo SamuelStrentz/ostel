@@ -13,10 +13,29 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
+    function membre(foyerId) {
+      return request.auth.token.email in get(/databases/$(database)/documents/foyers/$(foyerId)).data.members;
+    }
+
     match /foyers/{foyerId} {
       allow read, update: if connecte() && request.auth.token.email in resource.data.members;
       allow create: if connecte() && request.auth.token.email in request.resource.data.members;
       allow delete: if false;
+
+      // Bulletins de paie : un document par personne (a, b), privé par défaut.
+      // Seul le propriétaire modifie ; l'autre membre ne lit que si « shared » est activé.
+      match /fiscal/{personne} {
+        allow read: if connecte() && membre(foyerId) && (
+          resource == null
+          || resource.data.owner == request.auth.token.email
+          || resource.data.shared == true);
+        allow create: if connecte() && membre(foyerId)
+          && request.resource.data.owner == request.auth.token.email;
+        allow update: if connecte()
+          && resource.data.owner == request.auth.token.email
+          && request.resource.data.owner == resource.data.owner;
+        allow delete: if connecte() && resource.data.owner == request.auth.token.email;
+      }
     }
 
     // Reprise du foyer créé avant le lot 6 : ces adresses gardent l'accès à l'ancien

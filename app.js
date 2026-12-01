@@ -4,6 +4,7 @@
    ============================================================ */
 
 import { firebaseConfig, FOYER_ID } from './firebase-config.js';
+import { pdfText, parsePayslip } from './paie.js';
 
 const LOCAL_KEY = 'ostel-v2';
 const V1_KEY = 'ostel-v1';
@@ -102,6 +103,17 @@ function fromV1(s) {
 const payersOf = (p) => [...new Set((Array.isArray(p) ? p : []).filter((x) => x === 'a' || x === 'b'))].sort();
 const item = (e) => ({ label: str(e.label), amount: num(e.amount), payers: payersOf(e.payers), order: num(e.order) });
 
+function cleanMonths(src) {
+  const out = {};
+  for (const [ym, row] of Object.entries(src || {})) {
+    if (!/^\d{4}-\d{2}$/.test(ym) || !row || typeof row !== 'object') continue;
+    const r = {};
+    for (const k of ['sb', 'bf', 'bv', 'net', 'ni', 'pas', 'nap']) if (row[k] != null && row[k] !== '') r[k] = num(row[k]);
+    out[ym] = r;
+  }
+  return out;
+}
+
 function normalize(s) {
   const o = {
     version: 2,
@@ -109,15 +121,8 @@ function normalize(s) {
     people: { a: str(s?.people?.a), b: str(s?.people?.b) },
     incomes: {}, expenses: {}, pots: {}, accounts: {}, history: {}, fiscal: { a: {}, b: {} },
   };
-  // Bulletins de paie (mode optimisation fiscale) : fiscal.<personne>.<AAAA-MM>.<champ>
-  for (const p of ['a', 'b']) {
-    for (const [ym, row] of Object.entries(s?.fiscal?.[p] || {})) {
-      if (!/^\d{4}-\d{2}$/.test(ym) || !row || typeof row !== 'object') continue;
-      const r = {};
-      for (const k of ['sb', 'bf', 'bv', 'net', 'ni', 'pas', 'nap']) if (row[k] != null && row[k] !== '') r[k] = num(row[k]);
-      o.fiscal[p][ym] = r;
-    }
-  }
+  // Bulletins du lot 7 (dans le foyer) : repris dans le document privé de chacun
+  for (const p of ['a', 'b']) o.fiscal[p] = cleanMonths(s?.fiscal?.[p]);
   for (const [id, e] of Object.entries(s?.expenses || {})) if (e && typeof e === 'object') o.expenses[id] = item(e);
   for (const [id, e] of Object.entries(s?.incomes || {})) if (e && typeof e === 'object') o.incomes[id] = { ...item(e), salary: !!e.salary };
   for (const [id, e] of Object.entries(s?.pots || {})) {
@@ -267,15 +272,16 @@ const savCumul = (p) => pastMonths().reduce((t, ym) => t + num(state.history[ym]
 let view = lsGet(VIEW_KEY) || 'foyer';
 
 function setView(v) {
+  if (!['a', 'b', 'foyer'].includes(v)) return;
   if (v !== view) potsUnlocked = false;
   view = v;
   lsSet(VIEW_KEY, v);
-  $$('.home-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  $$('#s-home .home-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   $('#view-foyer').hidden = v !== 'foyer';
   $('#view-person').hidden = v === 'foyer';
   renderHome();
 }
-$$('.home-tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+$$('#s-home .home-tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 
 function renderHome() {
   const r = compute();
@@ -1270,6 +1276,84 @@ async function initRemote() {
     try { await remote.uninvite(b.dataset.email); } catch (e) { toast('Impossible de retirer ce membre'); }
   });
 
+  /* --- Bulletins de paie privés : foyers/<foyer>/fiscal/<a|b> --- */
+  const fUnsub = { a: null, b: null };
+  const fPending = { a: {}, b: {} };
+  const fTimer = { a: null, b: null };
+  const fRef = (p) => S.doc(ref, 'fiscal', p);
+  let fFor = null;
+
+  function fFlush(p) {
+    clearTimeout(fTimer[p]);
+    const pend = fPending[p];
+    fPending[p] = {};
+    const args = [];
+    for (const [k, v] of Object.entries(pend)) args.push(new S.FieldPath('months', ...k.split('.')), v === DEL ? S.deleteField() : v);
+    if (args.length) S.updateDoc(fRef(p), ...args).catch((e) => { console.error(e); toast('Bulletin non enregistré'); });
+  }
+
+  function fWatch(p) {
+    if (fUnsub[p]) fUnsub[p]();
+    fdocs[p] = { status: 'loading', months: {} };
+    fUnsub[p] = S.onSnapshot(fRef(p), (snap) => {
+      if (!snap.exists()) {
+        if (snap.metadata.fromCache) return;
+        fdocs[p] = { status: 'empty', months: {} };
+        if (p === me) fClaim(p);
+      } else {
+        const d = snap.data();
+        const mineDoc = String(d.owner || '').toLowerCase() === myEmail();
+        const months = cleanMonths(d.months);
+        for (const [k, v] of Object.entries(fPending[p])) setIn(months, k.split('.'), v);
+        fdocs[p] = { status: mineDoc ? 'mine' : p === me ? 'taken' : 'shared', months, shared: !!d.shared };
+      }
+      renderFiscal();
+    }, (err) => {
+      if (err.code !== 'permission-denied') console.error(err);
+      fdocs[p] = { status: p === me ? 'taken' : 'private', months: {} };
+      renderFiscal();
+    });
+  }
+
+  async function fClaim(p) {
+    // Premier passage : on crée le document privé avec les bulletins du lot 7
+    const legacy = state.fiscal[p] || {};
+    try {
+      await S.setDoc(fRef(p), { owner: myEmail(), shared: false, months: legacy });
+      if (Object.keys(legacy).length) remote.push({ [`fiscal.${p}`]: DEL });
+    } catch (e) { console.error(e); }
+  }
+
+  remote.fiscal = {
+    start(p) {
+      if (!ref) return;
+      if (fFor === ref.id && fUnsub.a && fUnsub.b) { if (fdocs[p].status === 'empty') fClaim(p); return; }
+      fFor = ref.id;
+      fWatch('a');
+      fWatch('b');
+    },
+    write(p, path, val) {
+      for (const pk of Object.keys(fPending[p])) if (pk.startsWith(path + '.')) delete fPending[p][pk];
+      const anc = Object.keys(fPending[p]).find((pk) => path.startsWith(pk + '.'));
+      if (anc && fPending[p][anc] !== DEL && typeof fPending[p][anc] === 'object') setIn(fPending[p][anc], path.slice(anc.length + 1).split('.'), val);
+      else fPending[p][path] = clone(val);
+      clearTimeout(fTimer[p]);
+      fTimer[p] = setTimeout(() => fFlush(p), 400);
+    },
+    setShared(p, on) {
+      fFlush(p);
+      S.updateDoc(fRef(p), { shared: on }).catch((e) => { console.error(e); toast('Partage non enregistré'); });
+    },
+    retry(p) {
+      if (ref && ['private', 'taken'].includes(fdocs[p].status)) fWatch(p);
+    },
+    stop() {
+      for (const p of ['a', 'b']) { if (fUnsub[p]) fUnsub[p](); fUnsub[p] = null; fdocs[p] = { status: 'loading', months: {} }; }
+      fFor = null;
+    },
+  };
+  addEventListener('pagehide', () => { fFlush('a'); fFlush('b'); });
+
   /* --- Trouver le foyer de l'utilisateur --- */
   async function findFoyer() {
     const email = myEmail();
@@ -1378,8 +1462,11 @@ async function initRemote() {
 
   F.onAuthStateChanged(auth, (user) => {
     syncState.user = user;
+    remote.uid = user ? user.uid : null;
+    me = readMe();
     if (!user) {
       if (unsub) { unsub(); unsub = null; }
+      remote.fiscal.stop();
       ref = null;
       pending = {};
       members = [];
@@ -1448,19 +1535,49 @@ async function initRemote() {
 
 /* ---------- Mode optimisation fiscale ---------- */
 
+
 const FIELDS = [
   { k: 'sb', label: 'Super brut' },
   { k: 'bf', label: 'Brut fixe' },
-  { k: 'bv', label: 'Brut variable' },
+  { k: 'bv', label: 'Brut variable', simple: true },
   { k: 'net', label: 'Net' },
   { k: 'ni', label: 'Net imposable' },
-  { k: 'pas', label: 'Prélevé à la source' },
-  { k: 'nap', label: 'Net à payer' },
+  { k: 'pas', label: 'Prélevé à la source', simple: true },
+  { k: 'nap', label: 'Net à payer', simple: true },
 ];
 const ymNext = (ym) => { const d = ymDate(ym); d.setMonth(d.getMonth() + 1); return ymOf(d); };
 const ymShort = (ym) => new Intl.DateTimeFormat('fr-FR', { month: 'short' }).format(ymDate(ym)).replace('.', '');
 const pct = (n) => (n == null || !isFinite(n) ? '—' : `${String(Math.round(n * 1000) / 10).replace('.', ',')} %`);
+const other = (p) => (p === 'a' ? 'b' : 'a');
+
 let fiscalWho = lsGet('ostel-fiscal-qui') === 'b' ? 'b' : 'a';
+let fiscalVue = lsGet('ostel-fiscal-vue') === 'detail' ? 'detail' : 'simple';
+// Identité du téléphone : par compte connecté en mode partagé
+const meKey = () => (remote && remote.uid ? `ostel-moi-${remote.uid}` : 'ostel-moi');
+const readMe = () => (['a', 'b'].includes(lsGet(meKey())) ? lsGet(meKey()) : null);
+let me = readMe();
+let fiscalUnlocked = false;
+const openYears = new Map(); // année → ouverte ?
+
+/* --- Stockage des bulletins ---
+   Mode local : state.fiscal. Mode partagé : un document privé par personne,
+   foyers/<foyer>/fiscal/<a|b> { owner, shared, months }, protégé par les règles. */
+const fdocs = { a: { status: 'loading', months: {} }, b: { status: 'loading', months: {} } };
+
+function fMonths(p) { return remote && remote.fiscal ? fdocs[p].months || {} : state.fiscal[p] || {}; }
+// mine : modifiable ; shared : lecture seule ; private / empty / loading : rien à afficher
+function fStatus(p) {
+  if (!(remote && remote.fiscal)) return 'mine';
+  return fdocs[p].status;
+}
+function fWrite(p, path, val) {
+  if (remote && remote.fiscal) {
+    setIn(fdocs[p].months, path.split('.'), val);
+    remote.fiscal.write(p, path, val);
+    return;
+  }
+  patch({ [`fiscal.${p}.${path}`]: val });
+}
 
 // Paie saisie dans Ostel pour ce mois de paie (la paie d'octobre fait vivre novembre)
 function appNap(p, payYm) {
@@ -1471,52 +1588,54 @@ function appNap(p, payYm) {
 }
 
 function fiscalMonths(p) {
-  const set = new Set(Object.keys(state.fiscal[p] || {}));
+  const set = new Set(Object.keys(fMonths(p)));
   for (const ym of [...Object.keys(state.history), state.month]) if (appNap(p, ymPrev(ym))) set.add(ymPrev(ym));
   if (!set.size) set.add(ymPrev(state.month));
   return [...set].sort().reverse();
 }
 
 function fval(p, ym, k) {
-  const row = state.fiscal[p]?.[ym];
-  if (row && row[k] != null) return { v: row[k], auto: false };
+  const row = fMonths(p)[ym];
+  if (row && row[k] != null) return { v: num(row[k]), auto: false };
   if (k === 'nap') { const a = appNap(p, ym); if (a != null) return { v: a, auto: true }; }
   return { v: null, auto: false };
 }
 const rowOf = (p, ym) => Object.fromEntries(FIELDS.map((f) => [f.k, fval(p, ym, f.k).v]));
 const brutOf = (r) => (r.bf != null || r.bv != null ? num(r.bf) + num(r.bv) : null);
 
+/* --- Statistiques --- */
+
 function yearStats(p) {
   const years = {};
   for (const ym of fiscalMonths(p)) {
     const r = rowOf(p, ym);
     if (!Object.values(r).some((v) => v != null)) continue;
-    (years[ym.slice(0, 4)] ||= []).push({ ym, r, brut: brutOf(r) });
+    (years[ym.slice(0, 4)] ||= []).push({ ym, r, brut: brutOf(r), netp: r.net != null ? r.net : r.nap != null && r.pas != null ? r.nap + r.pas : null });
   }
   const out = [];
   for (const y of Object.keys(years).sort().reverse()) {
     const rows = years[y];
-    const sum = (f, filter = () => true) => rows.filter(filter).reduce((t, x) => t + num(f(x)), 0);
-    const has = (...ks) => (x) => ks.every((k) => (k === 'brut' ? x.brut != null : x.r[k] != null));
-    const ratio = (num_, den, ...ks) => { const d = sum(den, has(...ks)); return d > 0 ? sum(num_, has(...ks)) / d : null; };
-    const napRows = rows.filter(has('nap'));
-    const brutRows = rows.filter(has('brut'));
-    out.push({
-      year: y,
-      months: rows.length,
-      brut: brutRows.length ? sum((x) => x.brut, has('brut')) : null,
-      nap: napRows.length ? sum((x) => x.r.nap, has('nap')) : null,
-      pas: rows.some(has('pas')) ? sum((x) => x.r.pas, has('pas')) : null,
-      ni: rows.some(has('ni')) ? sum((x) => x.r.ni, has('ni')) : null,
-      sb: rows.some(has('sb')) ? sum((x) => x.r.sb, has('sb')) : null,
-      tauxPas: ratio((x) => x.r.pas, (x) => x.r.ni, 'pas', 'ni'),
+    const has = (...ks) => (x) => ks.every((k) => (k === 'brut' ? x.brut != null : k === 'netp' ? x.netp != null : x.r[k] != null));
+    const sum = (f, filter) => rows.filter(filter).reduce((t, x) => t + num(f(x)), 0);
+    const ratio = (n, d, ...ks) => { const den = sum(d, has(...ks)); return den > 0 ? sum(n, has(...ks)) / den : null; };
+    const tot = (k) => (rows.some(has(k)) ? sum((x) => (k === 'brut' ? x.brut : x.r[k]), has(k)) : null);
+    const cnt = (k) => rows.filter(has(k)).length;
+    const s = {
+      year: y, rows, months: rows.length,
+      brut: tot('brut'), nap: tot('nap'), pas: tot('pas'), ni: tot('ni'), sb: tot('sb'), net: tot('net'), bv: tot('bv'),
+      moyNap: cnt('nap') ? tot('nap') / cnt('nap') : null,
+      moyBrut: cnt('brut') ? tot('brut') / cnt('brut') : null,
+      // Taux de PAS : sur le net imposable si connu, sinon sur le net avant impôt
+      tauxPas: ratio((x) => x.r.pas, (x) => x.r.ni, 'pas', 'ni') ?? ratio((x) => x.r.pas, (x) => x.netp, 'pas', 'netp'),
       napBrut: ratio((x) => x.r.nap, (x) => x.brut, 'nap', 'brut'),
       cotis: (() => { const r = ratio((x) => x.r.net, (x) => x.brut, 'net', 'brut'); return r == null ? null : 1 - r; })(),
       patron: (() => { const r = ratio((x) => x.r.sb, (x) => x.brut, 'sb', 'brut'); return r == null ? null : r - 1; })(),
+      deltaSb: rows.some(has('sb', 'brut')) ? sum((x) => x.r.sb - x.brut, has('sb', 'brut')) : null,
+      partEtat: (() => { const r = ratio((x) => x.r.nap, (x) => x.r.sb, 'nap', 'sb'); return r == null ? null : 1 - r; })(),
       variable: ratio((x) => x.r.bv, (x) => x.brut, 'brut'),
-      moyNap: napRows.length ? sum((x) => x.r.nap, has('nap')) / napRows.length : null,
-      moyBrut: brutRows.length ? sum((x) => x.brut, has('brut')) / brutRows.length : null,
-    });
+      best: rows.filter(has('nap')).sort((m, n) => n.r.nap - m.r.nap)[0] || null,
+    };
+    out.push(s);
   }
   out.forEach((s, i) => {
     const prev = out[i + 1];
@@ -1526,8 +1645,66 @@ function yearStats(p) {
   return out;
 }
 
+/* --- Simulation d'impôt (personne seule, 1 part) ---
+   Barème 2026 sur les revenus 2025 (dernier connu), abattement de 10 %, décote. */
+const BAREME = [[11600, 0], [29579, 0.11], [84577, 0.30], [181917, 0.41], [Infinity, 0.45]];
+const ABAT_MIN = 509, ABAT_MAX = 14555, DECOTE_SEUIL = 1982, DECOTE_BASE = 897, DECOTE_TAUX = 0.4525, RECOUVREMENT = 61;
+
+function simulerImpot(ni) {
+  const abat = Math.min(ni, Math.min(ABAT_MAX, Math.max(ABAT_MIN, ni * 0.1)));
+  const rni = Math.max(0, Math.floor(ni - abat));
+  let brut = 0, prev = 0, tmi = 0;
+  for (const [plafond, taux] of BAREME) {
+    if (rni > prev) { brut += (Math.min(rni, plafond) - prev) * taux; if (taux) tmi = taux; }
+    prev = plafond;
+  }
+  brut = Math.round(brut);
+  const decote = brut < DECOTE_SEUIL ? Math.min(brut, Math.max(0, Math.round(DECOTE_BASE - DECOTE_TAUX * brut))) : 0;
+  let net = Math.max(0, brut - decote);
+  const sousSeuil = net > 0 && net < RECOUVREMENT;
+  if (sousSeuil) net = 0;
+  return { abat: Math.round(abat), rni, brut, decote, net, tmi, sousSeuil, taux: ni > 0 ? net / ni : 0 };
+}
+
+function openTax(p, s) {
+  const months = s.rows.filter((x) => x.r.ni != null || x.netp != null);
+  if (!months.length) { toast('Renseigne au moins un net imposable'); return; }
+  const niOf = (x) => (x.r.ni != null ? x.r.ni : x.netp);
+  const approx = months.some((x) => x.r.ni == null);
+  const n = months.length;
+  const niSaisi = months.reduce((t, x) => t + niOf(x), 0);
+  const niAn = n >= 12 ? niSaisi : (niSaisi / n) * 12;
+  const pasRows = s.rows.filter((x) => x.r.pas != null);
+  const pasSaisi = pasRows.reduce((t, x) => t + x.r.pas, 0);
+  const pasAn = pasRows.length >= 12 || !pasRows.length ? pasSaisi : (pasSaisi / pasRows.length) * 12;
+  const t = simulerImpot(niAn);
+  const solde = t.net - pasAn;
+  const line = (l, v, cls = '') => `<div class="tax-line ${cls}"><span>${l}</span><b>${v}</b></div>`;
+  $('#tax-title').textContent = `Impôt ${s.year} de ${nm(p)}`;
+  $('#tax-body').innerHTML = `
+    <p class="tax-intro">${n >= 12 ? '12 mois saisis.' : `Basé sur ${n} mois saisi${n > 1 ? 's' : ''}, projeté sur 12 mois.`}${approx ? ' Net imposable manquant sur certains mois : estimé avec le net avant impôt.' : ''}</p>
+    ${line('Salaire net imposable annuel', eur(Math.round(niAn)))}
+    ${line('Abattement forfaitaire de 10 %', '− ' + eur(t.abat))}
+    ${line('Revenu imposable', eur(t.rni), 'sub')}
+    ${line('Impôt brut (barème)', eur(t.brut))}
+    ${t.decote ? line('Décote', '− ' + eur(t.decote)) : ''}
+    ${line('Impôt sur le revenu estimé', eur(t.net), 'total')}
+    ${t.sousSeuil ? '<p class="tax-note">Moins de 61 € : l\'impôt n\'est pas mis en recouvrement.</p>' : ''}
+    ${line('Taux moyen / tranche marginale', `${pct(t.taux)} · ${Math.round(t.tmi * 100)} %`)}
+    ${line('Déjà prélevé à la source', '− ' + eur(Math.round(pasAn)))}
+    <div class="tax-result ${solde > 0 ? 'due' : 'back'}">
+      <span>${Math.abs(solde) < 1 ? 'Rien à régulariser' : solde > 0 ? 'Reste à payer' : 'Remboursement estimé'}</span>
+      <b>${Math.abs(solde) < 1 ? '0 €' : eur(Math.round(Math.abs(solde)))}</b>
+      <small>régularisation l'été ${Number(s.year) + 1}</small>
+    </div>
+    <p class="tax-note">Estimation pour une personne seule (1 part), salaires uniquement, avec le barème 2026 (revenus 2025), le dernier connu. Couple marié ou pacsé, enfants, frais réels, autres revenus ou réductions d'impôt ne sont pas pris en compte.</p>`;
+  $('#tax-modal').hidden = false;
+}
+$('#tax-close').addEventListener('click', () => { $('#tax-modal').hidden = true; });
+
+/* --- Rendu --- */
+
 function renderFiscalChart(p) {
-  // Axe continu, mois par mois (les mois non renseignés restent des trous)
   const known = fiscalMonths(p);
   const months = [];
   if (known.length) {
@@ -1535,19 +1712,21 @@ function renderFiscalChart(p) {
     const stop = known[known.length - 1];
     while (months.length < 24) { months.unshift(ym); if (ym <= stop) break; ym = ymPrev(ym); }
   }
-  const pts = months.map((ym) => { const r = rowOf(p, ym); return { ym, brut: brutOf(r), nap: r.nap }; });
-  const vals = pts.flatMap((x) => [x.brut, x.nap]).filter((v) => v != null);
+  const detail = fiscalVue === 'detail';
+  const pts = months.map((ym) => { const r = rowOf(p, ym); return { ym, brut: brutOf(r), nap: r.nap, sb: r.sb }; });
+  const keys = detail ? ['sb', 'brut', 'nap'] : ['nap'];
+  const vals = pts.flatMap((x) => keys.map((k) => x[k])).filter((v) => v != null);
   const box = $('#fiscal-chart');
   if (vals.length < 2) { box.innerHTML = '<p class="fempty">Renseigne au moins deux mois pour voir la courbe.</p>'; return; }
   const W = 340, H = 150, L = 6, R = 6, T = 14, B = 22;
-  const max = Math.max(...vals) * 1.08, min = Math.min(0, Math.min(...vals));
+  const max = Math.max(...vals) * 1.08, min = detail ? 0 : Math.min(...vals) * 0.85;
   const x = (i) => L + (pts.length === 1 ? 0 : (i * (W - L - R)) / (pts.length - 1));
   const y = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
   const line = (key) => {
     const segs = []; let cur = [];
     pts.forEach((pt, i) => { if (pt[key] == null) { if (cur.length) segs.push(cur); cur = []; } else cur.push(`${x(i).toFixed(1)},${y(pt[key]).toFixed(1)}`); });
     if (cur.length) segs.push(cur);
-    return segs.map((s) => (s.length > 1 ? `<polyline points="${s.join(' ')}"/>` : '')).join('')
+    return segs.map((sg) => (sg.length > 1 ? `<polyline points="${sg.join(' ')}"/>` : '')).join('')
       + pts.map((pt, i) => (pt[key] == null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(pt[key]).toFixed(1)}" r="2.4"/>`)).join('');
   };
   const step = Math.ceil(pts.length / 6);
@@ -1556,10 +1735,10 @@ function renderFiscalChart(p) {
     ? `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${ymShort(pt.ym)}${pt.ym.endsWith('-01') || i === 0 ? ' ' + pt.ym.slice(2, 4) : ''}</text>` : '')).join('');
   const last = [...pts].reverse().find((pt) => pt.nap != null);
   box.innerHTML = `
-    <div class="fchart-legend"><span class="lb"><i></i>Brut</span><span class="ln"><i></i>Net à payer</span>${last ? `<b>${eur(last.nap)} <small>${esc(ymShort(last.ym))}</small></b>` : ''}</div>
-    <svg viewBox="0 0 ${W} ${H}" class="fsvg" role="img" aria-label="Évolution du brut et du net à payer">
-      <line x1="${L}" x2="${W - R}" y1="${y(min)}" y2="${y(min)}" class="axis"/>
-      <g class="s-brut">${line('brut')}</g>
+    <div class="fchart-legend">${detail ? '<span class="ls"><i></i>Super brut</span><span class="lb"><i></i>Brut</span>' : ''}<span class="ln"><i></i>Net à payer</span>${last ? `<b>${eur(last.nap)} <small>${esc(ymShort(last.ym))}</small></b>` : ''}</div>
+    <svg viewBox="0 0 ${W} ${H}" class="fsvg" role="img" aria-label="Évolution des salaires">
+      <line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" class="axis"/>
+      ${detail ? `<g class="s-sb">${line('sb')}</g><g class="s-brut">${line('brut')}</g>` : ''}
       <g class="s-nap">${line('nap')}</g>
       <g class="xl">${labels}</g>
     </svg>`;
@@ -1567,94 +1746,198 @@ function renderFiscalChart(p) {
 
 function renderFiscalStats(p) {
   const st = yearStats(p);
-  const evo = (v) => (v == null ? '' : `<small class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : v < 0 ? '−' : ''}${pct(Math.abs(v))} vs année préc.</small>`);
-  const cell = (label, value, sub = '') => `<div class="fs"><span>${label}</span><b>${value}</b>${sub}</div>`;
-  $('#fiscal-stats').innerHTML = st.length ? st.map((s) => `
-    <div class="card fyear">
-      <div class="fyear-head"><b>${s.year}</b><span>${s.months} mois renseigné${s.months > 1 ? 's' : ''}</span></div>
-      <div class="fgrid">
-        ${cell('Brut cumulé', s.brut != null ? eur(s.brut) : '—', s.moyBrut ? `<small>${eur(s.moyBrut)} / mois</small>` : '')}
-        ${cell('Net à payer cumulé', s.nap != null ? eur(s.nap) : '—', s.moyNap ? `<small>${eur(s.moyNap)} / mois</small>` : '')}
-        ${cell('Taux de prélèvement', pct(s.tauxPas), s.pas != null ? `<small>${eur(s.pas)} prélevés</small>` : '<small>PAS / net imposable</small>')}
-        ${cell('Net à payer / brut', pct(s.napBrut), '<small>ce qui arrive vraiment</small>')}
-        ${cell('Cotisations salariales', pct(s.cotis), '<small>1 − net / brut</small>')}
-        ${cell('Charges patronales', pct(s.patron), s.sb != null ? `<small>coût employeur ${eur(s.sb)}</small>` : '<small>super brut / brut − 1</small>')}
-        ${cell('Part variable', pct(s.variable), '<small>du brut</small>')}
-        ${cell('Évolution', s.evoBrut != null ? `${s.evoBrut >= 0 ? '+' : '−'}${pct(Math.abs(s.evoBrut))}` : '—', s.evoBrut != null ? `<small>brut mensuel moyen</small>${evo(s.evoNap).replace('vs année préc.', 'net à payer')}` : '<small>vs année précédente</small>')}
-      </div>
-    </div>`).join('') : '<p class="fempty">Aucune donnée pour l\'instant.</p>';
+  const cur = ymOf().slice(0, 4);
+  const detail = fiscalVue === 'detail';
+  const evo = (v, what) => (v == null ? '<small>vs année précédente</small>' : `<small class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${what}</small>`);
+  const signedPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${pct(Math.abs(v))}`);
+  const cell = (label, value, sub = '', cls = '') => `<div class="fs ${cls}"><span>${label}</span><b>${value}</b>${sub}</div>`;
+  $('#fiscal-stats').innerHTML = st.length ? st.map((s) => {
+    const open = openYears.has(s.year) ? openYears.get(s.year) : s.year === cur;
+    const cells = detail ? [
+      cell('Brut cumulé', s.brut != null ? eur(s.brut) : '—', s.moyBrut ? `<small>${eur(s.moyBrut)} / mois</small>` : ''),
+      cell('Net à payer cumulé', s.nap != null ? eur(s.nap) : '—', s.moyNap ? `<small>${eur(s.moyNap)} / mois</small>` : ''),
+      cell('Taux de prélèvement', pct(s.tauxPas), s.pas != null ? `<small>${eur(s.pas)} prélevés</small>` : '<small>PAS / net imposable</small>'),
+      cell('Net à payer / brut', pct(s.napBrut), '<small>ce qui arrive vraiment</small>'),
+      cell('Cotisations salariales', pct(s.cotis), '<small>1 − net / brut</small>'),
+      cell('Charges patronales', pct(s.patron), '<small>super brut / brut − 1</small>'),
+      cell('Écart super brut / brut', s.deltaSb != null ? eur(s.deltaSb) : '—', '<small>payé par l\'employeur, jamais vu</small>'),
+      cell('Part prélevée', pct(s.partEtat), s.partEtat != null ? `<small>sur 100 € payés par l'employeur, tu touches ${Math.round((1 - s.partEtat) * 100)} €</small>` : '<small>1 − net à payer / super brut</small>', 'etat'),
+      cell('Part variable', pct(s.variable), '<small>du brut</small>'),
+      cell('Évolution du brut', signedPct(s.evoBrut), evo(s.evoNap, `net à payer ${signedPct(s.evoNap)}`)),
+    ] : [
+      cell('Net à payer cumulé', s.nap != null ? eur(s.nap) : '—', s.moyNap ? `<small>${eur(s.moyNap)} / mois en moyenne</small>` : ''),
+      cell('Évolution du net', signedPct(s.evoNap), '<small>moyenne mensuelle vs année précédente</small>'),
+      cell('Taux de prélèvement', pct(s.tauxPas), s.pas != null ? `<small>${eur(s.pas)} prélevés</small>` : '<small>à la source</small>'),
+      cell('Meilleur mois', s.best ? eur(s.best.r.nap) : '—', s.best ? `<small>${esc(ymLabel(s.best.ym))}</small>` : ''),
+    ];
+    return `<details class="card fyear" data-year="${s.year}" ${open ? 'open' : ''}>
+      <summary class="fyear-head"><b>${s.year}</b><span>${s.nap != null ? eur(s.nap) + ' · ' : ''}${s.months} mois</span></summary>
+      <div class="fgrid">${cells.join('')}</div>
+      ${s.year === cur ? `<button type="button" class="btn tax-btn" data-year="${s.year}">Simuler mes impôts ${s.year}</button>` : ''}
+    </details>`;
+  }).join('') : '<p class="fempty">Aucune donnée pour l\'instant.</p>';
+  $$('#fiscal-stats details').forEach((d) => d.addEventListener('toggle', () => openYears.set(d.dataset.year, d.open)));
+  $$('#fiscal-stats .tax-btn').forEach((b) => b.addEventListener('click', () => openTax(p, st.find((s) => s.year === b.dataset.year))));
 }
 
 const editingFiscal = () => { const el = document.activeElement; return el && el.matches('input') && el.closest('#fiscal-table'); };
+const canEdit = (p) => fStatus(p) === 'mine' && fiscalUnlocked;
 
 function renderFiscalTable(p) {
   const months = fiscalMonths(p);
+  const cols = FIELDS.filter((f) => fiscalVue === 'detail' || f.simple);
+  const edit = canEdit(p);
+  const dis = edit ? '' : 'disabled';
   const rows = months.map((ym) => {
     const linked = appNap(p, ym) != null;
-    const cells = FIELDS.map((f) => {
+    const cells = cols.map((f) => {
       const { v, auto } = fval(p, ym, f.k);
-      return `<td><input class="f-in ${auto ? 'auto' : ''} ${f.k === 'nap' ? 'nap' : ''}" data-k="${f.k}" type="text" inputmode="decimal" value="${v != null ? esc(amountText(v) || '0') : ''}" placeholder="—" aria-label="${esc(f.label)} ${esc(ymLabel(ym))}"></td>`;
+      return `<td><input class="f-in ${auto ? 'auto' : ''} ${f.k === 'nap' ? 'nap' : ''}" data-k="${f.k}" type="text" inputmode="decimal" value="${v != null ? esc(amountText(v) || '0') : ''}" placeholder="—" aria-label="${esc(f.label)} ${esc(ymLabel(ym))}" ${dis}></td>`;
     }).join('');
-    const del = !linked ? `<button type="button" class="icon-btn f-del" aria-label="Supprimer la ligne">${ICON_X}</button>` : '';
-    return `<tr data-ym="${ym}" class="${ym.endsWith('-12') ? 'year-end' : ''}"><th class="c-m">${esc(cap(ymShort(ym)))}</th><th class="c-y">${ym.slice(0, 4)}</th>${cells}<td class="c-del">${del}</td></tr>`;
+    const del = edit && !linked ? `<button type="button" class="icon-btn f-del" aria-label="Supprimer la ligne">${ICON_X}</button>` : '';
+    return `<tr data-ym="${ym}" class="${ym.endsWith('-01') ? 'year-start' : ''}"><th class="c-m">${esc(cap(ymShort(ym)))}</th><th class="c-y">${ym.slice(0, 4)}</th>${cells}<td class="c-del">${del}</td></tr>`;
   }).join('');
-  $('#fiscal-table').innerHTML = `<table class="ftable">
-    <thead><tr><th class="c-m">Mois</th><th class="c-y">Année</th>${FIELDS.map((f) => `<th>${f.label}</th>`).join('')}<th class="c-del"></th></tr></thead>
+  const wrap = $('#fiscal-table');
+  wrap.classList.toggle('locked', !edit);
+  wrap.innerHTML = `<table class="ftable ${fiscalVue}">
+    <thead><tr><th class="c-m">Mois</th><th class="c-y">Année</th>${cols.map((f) => `<th>${f.label}</th>`).join('')}<th class="c-del"></th></tr></thead>
     <tbody>${rows}</tbody></table>`;
-  const oldest = months[months.length - 1];
-  const before = ymPrev(oldest);
-  $('#fiscal-add').textContent = `+ Ajouter ${ymMonth(before)} ${before.slice(0, 4)}`;
+  const before = ymPrev(months[months.length - 1]);
+  const label = `${ymMonth(before)} ${before.slice(0, 4)}`;
+  $('#fiscal-add').textContent = `+ Ajouter ${label}`;
+  $('#fiscal-import').textContent = `Importer ${label}`;
+  $('#fiscal-import').dataset.ym = before;
+  $('#fiscal-actions').hidden = !edit;
+  const mine = fStatus(p) === 'mine';
+  $('#fiscal-lock').innerHTML = mine ? `<button type="button" class="icon-btn lock-btn fiscal-lock ${fiscalUnlocked ? 'open' : ''}" aria-label="${fiscalUnlocked ? 'Verrouiller' : 'Modifier les bulletins'}">${fiscalUnlocked ? ICON_UNLOCK : ICON_LOCK}</button>` : '';
+  $('#fiscal-hint').textContent = !mine
+    ? `Bulletins partagés par ${nm(p)} : lecture seule.`
+    : edit
+      ? 'Une ligne par mois de paie. Le net à payer en bleu vient d\'Ostel : saisis une valeur pour le remplacer.'
+      : 'Verrouillé : touche le cadenas pour saisir ou importer un bulletin.';
+}
+
+function renderFiscalPrivacy(p) {
+  const cloud = !!(remote && remote.fiscal);
+  const st = fStatus(p);
+  const priv = $('#fiscal-private');
+  const content = $('#fiscal-content');
+  let msg = '';
+  if (st === 'loading') msg = '<p class="fempty">Chargement…</p>';
+  else if (st === 'private' || (st === 'empty' && p !== me)) msg = `<div class="fpriv"><span class="fp-ico">${ICON_LOCK}</span><b>Bulletins privés</b><p>${esc(nm(p))} ne partage pas ses bulletins de paie.</p></div>`;
+  else if (st === 'taken') msg = `<div class="fpriv"><span class="fp-ico">${ICON_LOCK}</span><b>Profil déjà utilisé</b><p>Les bulletins de ${esc(nm(p))} appartiennent à une autre adresse. Si ce n'est pas toi, change de profil ci-dessus.</p></div>`;
+  priv.hidden = !msg;
+  priv.innerHTML = msg;
+  content.hidden = !!msg;
+
+  const row = $('#share-row');
+  row.hidden = !cloud || p !== me || st !== 'mine';
+  if (!row.hidden) {
+    const shared = !!fdocs[p].shared;
+    $('#share-toggle').checked = shared;
+    $('#share-label').textContent = `Visible par ${nm(other(p))}`;
+    $('#share-sub').textContent = shared ? `${nm(other(p))} peut consulter tes bulletins (sans les modifier).` : 'Tes bulletins sont privés.';
+  }
+  $('#iam').innerHTML = me ? `Ce téléphone : <b>${esc(nm(me))}</b> · <button type="button" class="link-btn" id="iam-change">changer</button>` : '';
+  const ch = $('#iam-change');
+  if (ch) ch.addEventListener('click', askWho);
 }
 
 function renderFiscal({ table = true } = {}) {
+  if ($('#fiscal').hidden) return;
   const p = fiscalWho;
   $('#fw-a').textContent = nm('a');
   $('#fw-b').textContent = nm('b');
   $$('.fiscal-who button').forEach((b) => b.classList.toggle('active', b.dataset.who === p));
-  renderFiscalChart(p);
-  renderFiscalStats(p);
-  if (table && !editingFiscal()) renderFiscalTable(p);
+  $$('.vue-toggle button').forEach((b) => b.classList.toggle('active', b.dataset.vue === fiscalVue));
+  renderFiscalPrivacy(p);
+  if (!$('#fiscal-content').hidden) {
+    renderFiscalChart(p);
+    renderFiscalStats(p);
+    if (table && !editingFiscal()) renderFiscalTable(p);
+  }
 }
+
+/* --- Ouverture, identité, navigation --- */
+
+function askWho() {
+  $('#who-choice').innerHTML = ['a', 'b'].map((p) => `<button type="button" class="btn who-btn ${p}" data-p="${p}"><i class="pin ${p}"></i>${esc(nm(p))}</button>`).join('');
+  $('#who-modal').hidden = false;
+}
+$('#who-choice').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-p]');
+  if (!b) return;
+  me = b.dataset.p;
+  lsSet(meKey(), me);
+  fiscalWho = me;
+  lsSet('ostel-fiscal-qui', me);
+  $('#who-modal').hidden = true;
+  $('#fw-title').textContent = `Bienvenue ${nm(me)}`;
+  if (remote && remote.fiscal) remote.fiscal.start(me);
+  renderFiscal();
+});
 
 function openFiscal() {
   const page = $('#fiscal');
   page.hidden = false;
   document.body.classList.add('fiscal-open');
   $('#fiscal-body').scrollTop = 0;
+  fiscalUnlocked = false;
+  if (me) fiscalWho = lsGet('ostel-fiscal-qui') === 'b' ? 'b' : lsGet('ostel-fiscal-qui') === 'a' ? 'a' : me;
   const w = $('#fwelcome');
-  $('#fw-title').textContent = `Bienvenue ${nm(fiscalWho)}`;
-  w.classList.remove('done');
+  $('#fw-title').textContent = me ? `Bienvenue ${nm(me)}` : 'Bienvenue';
+  w.classList.remove('done', 'play');
   void w.offsetWidth;
   w.classList.add('play');
   clearTimeout(openFiscal.t);
-  openFiscal.t = setTimeout(() => w.classList.add('done'), 2300);
+  openFiscal.t = setTimeout(() => { w.classList.add('done'); if (!me) askWho(); }, 2300);
+  if (me && remote && remote.fiscal) { remote.fiscal.start(me); remote.fiscal.retry(other(me)); }
   renderFiscal();
   history.pushState({ fiscal: true }, '');
 }
 function closeFiscal(fromPop = false) {
   if ($('#fiscal').hidden) return;
   $('#fiscal').hidden = true;
+  $('#who-modal').hidden = true;
+  fiscalUnlocked = false;
   document.body.classList.remove('fiscal-open');
   if (!fromPop && history.state && history.state.fiscal) history.back();
 }
 $('#open-fiscal').addEventListener('click', openFiscal);
 $('#fiscal-back').addEventListener('click', () => closeFiscal());
 addEventListener('popstate', () => closeFiscal(true));
-$('#fwelcome').addEventListener('click', () => $('#fwelcome').classList.add('done'));
+$('#fwelcome').addEventListener('click', () => { $('#fwelcome').classList.add('done'); if (!me) askWho(); });
 $$('.fiscal-who button').forEach((b) => b.addEventListener('click', () => {
   fiscalWho = b.dataset.who;
   lsSet('ostel-fiscal-qui', fiscalWho);
+  fiscalUnlocked = false;
+  if (remote && remote.fiscal) remote.fiscal.retry(fiscalWho);
   renderFiscal();
 }));
+$$('.vue-toggle button').forEach((b) => b.addEventListener('click', () => {
+  fiscalVue = b.dataset.vue;
+  lsSet('ostel-fiscal-vue', fiscalVue);
+  renderFiscal();
+}));
+$('#share-toggle').addEventListener('change', (ev) => {
+  if (!(remote && remote.fiscal) || !me) return;
+  const on = ev.target.checked;
+  if (on && !confirm(`Partager tes bulletins de paie avec ${nm(other(me))} ? Elle ou il pourra les consulter, sans les modifier.`)) { ev.target.checked = false; return; }
+  fdocs[me].shared = on;
+  remote.fiscal.setShared(me, on);
+  renderFiscal({ table: false });
+});
+
+/* --- Saisie --- */
 
 const ftable = $('#fiscal-table');
 ftable.addEventListener('input', (ev) => {
   const inp = ev.target.closest('.f-in');
-  if (!inp) return;
+  if (!inp || !canEdit(fiscalWho)) return;
   const ym = inp.closest('tr').dataset.ym;
   const raw = inp.value.trim();
   inp.classList.remove('auto');
-  patch({ [`fiscal.${fiscalWho}.${ym}.${inp.dataset.k}`]: raw === '' ? DEL : num(raw) });
+  fWrite(fiscalWho, `${ym}.${inp.dataset.k}`, raw === '' ? DEL : num(raw));
   renderFiscal({ table: false });
 });
 ftable.addEventListener('change', (ev) => {
@@ -1667,19 +1950,79 @@ ftable.addEventListener('change', (ev) => {
 });
 ftable.addEventListener('click', (ev) => {
   const del = ev.target.closest('.f-del');
-  if (!del) return;
+  if (!del || !canEdit(fiscalWho)) return;
   const ym = del.closest('tr').dataset.ym;
   if (!confirm(`Supprimer la ligne ${ymLabel(ym)} ?`)) return;
-  patch({ [`fiscal.${fiscalWho}.${ym}`]: DEL });
+  fWrite(fiscalWho, ym, DEL);
+  renderFiscal();
+});
+$('#fiscal-lock').addEventListener('click', (ev) => {
+  if (!ev.target.closest('.fiscal-lock')) return;
+  fiscalUnlocked = !fiscalUnlocked;
   renderFiscal();
 });
 $('#fiscal-add').addEventListener('click', () => {
+  if (!canEdit(fiscalWho)) return;
   const months = fiscalMonths(fiscalWho);
   const ym = ymPrev(months[months.length - 1]);
-  patch({ [`fiscal.${fiscalWho}.${ym}`]: {} });
+  fWrite(fiscalWho, ym, {});
   renderFiscal();
-  const row = $(`#fiscal-table tr[data-ym="${ym}"] .f-in`);
-  if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  const cell = $(`#fiscal-table tr[data-ym="${ym}"] .f-in`);
+  if (cell) cell.scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+
+/* --- Import d'une fiche de paie PDF (lue sur le téléphone, jamais conservée) --- */
+
+let pendingImport = null;
+$('#fiscal-import').addEventListener('click', () => { if (canEdit(fiscalWho)) $('#fiscal-file').click(); });
+$('#fiscal-file').addEventListener('change', async (ev) => {
+  const input = ev.target;
+  const file = input.files && input.files[0];
+  input.value = ''; // on lâche le fichier tout de suite
+  if (!file) return;
+  const target = $('#fiscal-import').dataset.ym;
+  const btn = $('#fiscal-import');
+  btn.disabled = true;
+  btn.textContent = 'Lecture du bulletin…';
+  let found;
+  try {
+    found = parsePayslip(await pdfText(file));
+  } catch (e) {
+    console.error(e);
+    toast(navigator.onLine ? 'Impossible de lire ce PDF' : 'Connexion nécessaire pour lire le PDF');
+    btn.disabled = false;
+    renderFiscalTable(fiscalWho);
+    return;
+  }
+  btn.disabled = false;
+  renderFiscalTable(fiscalWho);
+  const values = FIELDS.filter((f) => found[f.k] != null);
+  if (!values.length) { toast('Aucun montant reconnu sur ce bulletin'); return; }
+  const ym = found.ym || target;
+  const existing = fMonths(fiscalWho)[ym];
+  pendingImport = { p: fiscalWho, ym, values: Object.fromEntries(values.map((f) => [f.k, found[f.k]])) };
+  $('#imp-title').textContent = `Bulletin ${ymMonth(ym)} ${ym.slice(0, 4)}`;
+  $('#imp-text').textContent = [
+    found.ym && found.ym !== target ? `Ce bulletin concerne ${ymLabel(found.ym)}, pas ${ymLabel(target)} : il sera rangé sur son mois.` : '',
+    existing && Object.keys(existing).length ? 'Les valeurs déjà saisies pour ce mois seront remplacées.' : '',
+    'Vérifie les montants reconnus :',
+  ].filter(Boolean).join(' ');
+  $('#imp-list').innerHTML = values.map((f) => `<div class="tax-line"><span>${f.label}</span><b>${eur(found[f.k])}</b></div>`).join('')
+    + (found.tauxPas != null ? `<div class="tax-line sub"><span>Taux de prélèvement</span><b>${pct(found.tauxPas / 100)}</b></div>` : '')
+    + (FIELDS.length > values.length ? `<p class="tax-note">Non trouvé : ${FIELDS.filter((f) => found[f.k] == null).map((f) => f.label.toLowerCase()).join(', ')}.</p>` : '');
+  $('#imp-modal').hidden = false;
+});
+$('#imp-cancel').addEventListener('click', () => { pendingImport = null; $('#imp-modal').hidden = true; });
+$('#imp-ok').addEventListener('click', () => {
+  if (!pendingImport) return;
+  const { p, ym, values } = pendingImport;
+  pendingImport = null;
+  fWrite(p, ym, values);
+  $('#imp-modal').hidden = true;
+  renderFiscal();
+  toast(`${cap(ymMonth(ym))} ${ym.slice(0, 4)} rempli`);
+  const row = $(`#fiscal-table tr[data-ym="${ym}"]`);
+  if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
 });
 
 /* ---------- Démarrage ---------- */

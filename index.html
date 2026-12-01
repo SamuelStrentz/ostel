@@ -166,8 +166,14 @@
 
     <header class="fiscal-head">
       <button type="button" class="back" id="fiscal-back" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <div>
-        <p class="brand">Ostel</p>
+      <div class="fh-title">
+        <div class="fh-top">
+          <p class="brand">Ostel</p>
+          <div class="vue-toggle" role="tablist" aria-label="Vue">
+            <button type="button" data-vue="simple">Simple</button>
+            <button type="button" data-vue="detail">Détaillée</button>
+          </div>
+        </div>
         <h1>Optimisation fiscale</h1>
       </div>
     </header>
@@ -176,17 +182,30 @@
         <button type="button" data-who="a"><i class="pin a"></i><span id="fw-a">Samuel</span></button>
         <button type="button" data-who="b"><i class="pin b"></i><span id="fw-b">Noémie</span></button>
       </div>
+      <div class="share-row" id="share-row" hidden>
+        <span><b id="share-label">Visible par Noémie</b><small id="share-sub">Tes bulletins sont privés.</small></span>
+        <label class="switch"><input type="checkbox" id="share-toggle"><i></i></label>
+      </div>
+      <p class="iam" id="iam"></p>
 
-      <h2 class="h">Évolution mensuelle</h2>
-      <div class="card fchart" id="fiscal-chart"></div>
+      <div id="fiscal-private" class="card fprivate" hidden></div>
 
-      <h2 class="h">Statistiques par année</h2>
-      <div id="fiscal-stats" class="stack"></div>
+      <div id="fiscal-content">
+        <h2 class="h">Évolution mensuelle</h2>
+        <div class="card fchart" id="fiscal-chart"></div>
 
-      <h2 class="h">Bulletins de paie</h2>
-      <p class="fhint">Une ligne par mois de paie. Le net à payer en <span class="auto-sample">bleu</span> vient d'Ostel : saisis une valeur pour le remplacer.</p>
-      <div class="ftable-wrap" id="fiscal-table"></div>
-      <button type="button" class="btn-add" id="fiscal-add"></button>
+        <h2 class="h">Statistiques par année</h2>
+        <div id="fiscal-stats" class="stack"></div>
+
+        <div class="sec-head"><h2 class="h">Bulletins de paie</h2><span id="fiscal-lock"></span></div>
+        <p class="fhint" id="fiscal-hint"></p>
+        <div class="ftable-wrap" id="fiscal-table"></div>
+        <div class="fadd-row" id="fiscal-actions">
+          <button type="button" class="btn-add" id="fiscal-add"></button>
+          <button type="button" class="btn-add imp" id="fiscal-import"></button>
+          <input type="file" id="fiscal-file" accept="application/pdf,.pdf" hidden>
+        </div>
+      </div>
 
       <details class="card lexique">
         <summary>Lexique</summary>
@@ -199,6 +218,37 @@
           <dt>Net à payer</dt><dd>Ce qui arrive sur le compte : net − prélèvement à la source.</dd>
         </dl>
       </details>
+    </div>
+  </div>
+
+  <!-- Qui es-tu ? (mode fiscal) -->
+  <div class="modal" id="who-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <h2>Qui utilise ce téléphone ?</h2>
+      <p>Tes bulletins de paie sont personnels : seul ce profil pourra les modifier, et ils restent privés tant que tu ne les partages pas.</p>
+      <div class="who-choice" id="who-choice"></div>
+    </div>
+  </div>
+
+  <!-- Import d'une fiche de paie -->
+  <div class="modal" id="imp-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <h2 id="imp-title">Fiche de paie</h2>
+      <p id="imp-text"></p>
+      <div class="imp-list" id="imp-list"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="imp-cancel">Annuler</button>
+        <button type="button" class="btn primary" id="imp-ok">Remplir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simulation d'impôt -->
+  <div class="modal" id="tax-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <h2 id="tax-title">Simulation d'impôt</h2>
+      <div id="tax-body"></div>
+      <div class="modal-actions one"><button type="button" class="btn primary" id="tax-close">Fermer</button></div>
     </div>
   </div>
 
