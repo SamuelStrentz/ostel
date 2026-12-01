@@ -11,6 +11,7 @@ const V1_KEY = 'ostel-v1';
 const SEG_KEY = 'ostel-segment';
 const VIEW_KEY = 'ostel-vue';
 const FIREBASE_VERSION = '10.14.1';
+const APP_VERSION = 'lot 10';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -1101,7 +1102,7 @@ function renderCloud() {
   const box = $('#cloud-box');
   if (syncState.mode === 'local') {
     box.innerHTML = '<div class="cloud-line">Mode local<small>Firebase n\'est pas configuré : les données restent sur ce téléphone.</small></div>';
-    $('#foot-note').textContent = 'Les données restent sur ce téléphone. Rien n\'est envoyé en ligne.';
+    $('#foot-note').textContent = `Les données restent sur ce téléphone. Rien n'est envoyé en ligne. · Ostel ${APP_VERSION}`;
     return;
   }
   const u = syncState.user;
@@ -1111,7 +1112,7 @@ function renderCloud() {
     <div class="cloud-line">${esc(label)}<small>${u ? 'Connecté : ' + esc(u.email || 'compte Google') : ''}${last}</small></div>
     <button type="button" class="row-btn" id="sync-now" ${u ? '' : 'disabled'}>Synchroniser maintenant</button>
     <button type="button" class="row-btn danger" id="sign-out">Se déconnecter</button>`;
-  $('#foot-note').textContent = 'Données partagées entre vos téléphones via Firebase.';
+  $('#foot-note').textContent = `Données partagées entre vos téléphones via Firebase. · Ostel ${APP_VERSION}`;
   $('#sync-now').addEventListener('click', async (ev) => {
     if (!remote) return;
     ev.target.disabled = true;

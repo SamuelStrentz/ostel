@@ -1,6 +1,6 @@
 // Service worker : l'appli s'ouvre même hors connexion.
 // Pense à changer VERSION à chaque mise à jour pour forcer le rafraîchissement.
-const VERSION = 'ostel-v9';
+const VERSION = 'ostel-v10';
 const META = 'ostel-meta'; // mémorise les rappels déjà envoyés
 const FILES = [
   './',
@@ -38,8 +38,9 @@ self.addEventListener('fetch', (e) => {
   const firebaseLib = url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/');
   if (!sameOrigin && !firebaseLib) return;
 
+  // no-cache : on revalide toujours auprès de GitHub, pour recevoir une mise à jour tout de suite
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, sameOrigin ? { cache: 'no-cache' } : undefined)
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
