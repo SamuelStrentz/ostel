@@ -1276,83 +1276,24 @@ async function initRemote() {
     try { await remote.uninvite(b.dataset.email); } catch (e) { toast('Impossible de retirer ce membre'); }
   });
 
-  /* --- Bulletins de paie privés : foyers/<foyer>/fiscal/<a|b> --- */
-  const fUnsub = { a: null, b: null };
-  const fPending = { a: {}, b: {} };
-  const fTimer = { a: null, b: null };
-  const fRef = (p) => S.doc(ref, 'fiscal', p);
-  let fFor = null;
-
-  function fFlush(p) {
-    clearTimeout(fTimer[p]);
-    const pend = fPending[p];
-    fPending[p] = {};
-    const args = [];
-    for (const [k, v] of Object.entries(pend)) args.push(new S.FieldPath('months', ...k.split('.')), v === DEL ? S.deleteField() : v);
-    if (args.length) S.updateDoc(fRef(p), ...args).catch((e) => { console.error(e); toast('Bulletin non enregistré'); });
+  /* --- Reprise des bulletins rangés à part au lot 8 (foyers/<foyer>/fiscal/<a|b>) --- */
+  async function recoverFiscal() {
+    for (const p of ['a', 'b']) {
+      try {
+        const d = S.doc(ref, 'fiscal', p);
+        const snap = await S.getDocFromServer(d);
+        if (!snap.exists()) continue;
+        const months = cleanMonths(snap.data().months);
+        const pp = {};
+        for (const [ym, row] of Object.entries(months)) {
+          if (!state.fiscal[p][ym]) { pp[`fiscal.${p}.${ym}`] = row; continue; }
+          for (const [k, v] of Object.entries(row)) if (state.fiscal[p][ym][k] == null) pp[`fiscal.${p}.${ym}.${k}`] = v;
+        }
+        if (Object.keys(pp).length) patch(pp);
+        await S.deleteDoc(d).catch(() => {});
+      } catch (e) { /* pas de document ou pas d'accès : rien à reprendre */ }
+    }
   }
-
-  function fWatch(p) {
-    if (fUnsub[p]) fUnsub[p]();
-    fdocs[p] = { status: 'loading', months: {} };
-    fUnsub[p] = S.onSnapshot(fRef(p), (snap) => {
-      if (!snap.exists()) {
-        if (snap.metadata.fromCache) return;
-        fdocs[p] = { status: 'empty', months: {} };
-        if (p === me) fClaim(p);
-      } else {
-        const d = snap.data();
-        const mineDoc = String(d.owner || '').toLowerCase() === myEmail();
-        const months = cleanMonths(d.months);
-        for (const [k, v] of Object.entries(fPending[p])) setIn(months, k.split('.'), v);
-        fdocs[p] = { status: mineDoc ? 'mine' : p === me ? 'taken' : 'shared', months, shared: !!d.shared };
-      }
-      renderFiscal();
-    }, (err) => {
-      if (err.code !== 'permission-denied') console.error(err);
-      fdocs[p] = { status: p === me ? 'taken' : 'private', months: {} };
-      renderFiscal();
-    });
-  }
-
-  async function fClaim(p) {
-    // Premier passage : on crée le document privé avec les bulletins du lot 7
-    const legacy = state.fiscal[p] || {};
-    try {
-      await S.setDoc(fRef(p), { owner: myEmail(), shared: false, months: legacy });
-      if (Object.keys(legacy).length) remote.push({ [`fiscal.${p}`]: DEL });
-    } catch (e) { console.error(e); }
-  }
-
-  remote.fiscal = {
-    start(p) {
-      if (!ref) return;
-      if (fFor === ref.id && fUnsub.a && fUnsub.b) { if (fdocs[p].status === 'empty') fClaim(p); return; }
-      fFor = ref.id;
-      fWatch('a');
-      fWatch('b');
-    },
-    write(p, path, val) {
-      for (const pk of Object.keys(fPending[p])) if (pk.startsWith(path + '.')) delete fPending[p][pk];
-      const anc = Object.keys(fPending[p]).find((pk) => path.startsWith(pk + '.'));
-      if (anc && fPending[p][anc] !== DEL && typeof fPending[p][anc] === 'object') setIn(fPending[p][anc], path.slice(anc.length + 1).split('.'), val);
-      else fPending[p][path] = clone(val);
-      clearTimeout(fTimer[p]);
-      fTimer[p] = setTimeout(() => fFlush(p), 400);
-    },
-    setShared(p, on) {
-      fFlush(p);
-      S.updateDoc(fRef(p), { shared: on }).catch((e) => { console.error(e); toast('Partage non enregistré'); });
-    },
-    retry(p) {
-      if (ref && ['private', 'taken'].includes(fdocs[p].status)) fWatch(p);
-    },
-    stop() {
-      for (const p of ['a', 'b']) { if (fUnsub[p]) fUnsub[p](); fUnsub[p] = null; fdocs[p] = { status: 'loading', months: {} }; }
-      fFor = null;
-    },
-  };
-  addEventListener('pagehide', () => { fFlush('a'); fFlush('b'); });
 
   /* --- Trouver le foyer de l'utilisateur --- */
   async function findFoyer() {
@@ -1411,6 +1352,7 @@ async function initRemote() {
         ready = true;
         checkRollover();
         maybeRemind();
+        recoverFiscal();
       }
     }, (err) => {
       console.error(err);
@@ -1462,11 +1404,8 @@ async function initRemote() {
 
   F.onAuthStateChanged(auth, (user) => {
     syncState.user = user;
-    remote.uid = user ? user.uid : null;
-    me = readMe();
     if (!user) {
       if (unsub) { unsub(); unsub = null; }
-      remote.fiscal.stop();
       ref = null;
       pending = {};
       members = [];
@@ -1552,32 +1491,13 @@ const other = (p) => (p === 'a' ? 'b' : 'a');
 
 let fiscalWho = lsGet('ostel-fiscal-qui') === 'b' ? 'b' : 'a';
 let fiscalVue = lsGet('ostel-fiscal-vue') === 'detail' ? 'detail' : 'simple';
-// Identité du téléphone : par compte connecté en mode partagé
-const meKey = () => (remote && remote.uid ? `ostel-moi-${remote.uid}` : 'ostel-moi');
-const readMe = () => (['a', 'b'].includes(lsGet(meKey())) ? lsGet(meKey()) : null);
-let me = readMe();
 let fiscalUnlocked = false;
 const openYears = new Map(); // année → ouverte ?
 
-/* --- Stockage des bulletins ---
-   Mode local : state.fiscal. Mode partagé : un document privé par personne,
-   foyers/<foyer>/fiscal/<a|b> { owner, shared, months }, protégé par les règles. */
-const fdocs = { a: { status: 'loading', months: {} }, b: { status: 'loading', months: {} } };
-
-function fMonths(p) { return remote && remote.fiscal ? fdocs[p].months || {} : state.fiscal[p] || {}; }
-// mine : modifiable ; shared : lecture seule ; private / empty / loading : rien à afficher
-function fStatus(p) {
-  if (!(remote && remote.fiscal)) return 'mine';
-  return fdocs[p].status;
-}
-function fWrite(p, path, val) {
-  if (remote && remote.fiscal) {
-    setIn(fdocs[p].months, path.split('.'), val);
-    remote.fiscal.write(p, path, val);
-    return;
-  }
-  patch({ [`fiscal.${p}.${path}`]: val });
-}
+// Bulletins stockés dans le foyer (fiscal.<a|b>.<AAAA-MM>), accessibles aux deux profils
+const fMonths = (p) => state.fiscal[p] || {};
+const fStatus = () => 'mine';
+const fWrite = (p, path, val) => patch({ [`fiscal.${p}.${path}`]: val });
 
 // Paie saisie dans Ostel pour ce mois de paie (la paie d'octobre fait vivre novembre)
 function appNap(p, payYm) {
@@ -1810,37 +1730,9 @@ function renderFiscalTable(p) {
   $('#fiscal-actions').hidden = !edit;
   const mine = fStatus(p) === 'mine';
   $('#fiscal-lock').innerHTML = mine ? `<button type="button" class="icon-btn lock-btn fiscal-lock ${fiscalUnlocked ? 'open' : ''}" aria-label="${fiscalUnlocked ? 'Verrouiller' : 'Modifier les bulletins'}">${fiscalUnlocked ? ICON_UNLOCK : ICON_LOCK}</button>` : '';
-  $('#fiscal-hint').textContent = !mine
-    ? `Bulletins partagés par ${nm(p)} : lecture seule.`
-    : edit
+  $('#fiscal-hint').textContent = edit
       ? 'Une ligne par mois de paie. Le net à payer en bleu vient d\'Ostel : saisis une valeur pour le remplacer.'
       : 'Verrouillé : touche le cadenas pour saisir ou importer un bulletin.';
-}
-
-function renderFiscalPrivacy(p) {
-  const cloud = !!(remote && remote.fiscal);
-  const st = fStatus(p);
-  const priv = $('#fiscal-private');
-  const content = $('#fiscal-content');
-  let msg = '';
-  if (st === 'loading') msg = '<p class="fempty">Chargement…</p>';
-  else if (st === 'private' || (st === 'empty' && p !== me)) msg = `<div class="fpriv"><span class="fp-ico">${ICON_LOCK}</span><b>Bulletins privés</b><p>${esc(nm(p))} ne partage pas ses bulletins de paie.</p></div>`;
-  else if (st === 'taken') msg = `<div class="fpriv"><span class="fp-ico">${ICON_LOCK}</span><b>Profil déjà utilisé</b><p>Les bulletins de ${esc(nm(p))} appartiennent à une autre adresse. Si ce n'est pas toi, change de profil ci-dessus.</p></div>`;
-  priv.hidden = !msg;
-  priv.innerHTML = msg;
-  content.hidden = !!msg;
-
-  const row = $('#share-row');
-  row.hidden = !cloud || p !== me || st !== 'mine';
-  if (!row.hidden) {
-    const shared = !!fdocs[p].shared;
-    $('#share-toggle').checked = shared;
-    $('#share-label').textContent = `Visible par ${nm(other(p))}`;
-    $('#share-sub').textContent = shared ? `${nm(other(p))} peut consulter tes bulletins (sans les modifier).` : 'Tes bulletins sont privés.';
-  }
-  $('#iam').innerHTML = me ? `Ce téléphone : <b>${esc(nm(me))}</b> · <button type="button" class="link-btn" id="iam-change">changer</button>` : '';
-  const ch = $('#iam-change');
-  if (ch) ch.addEventListener('click', askWho);
 }
 
 function renderFiscal({ table = true } = {}) {
@@ -1850,32 +1742,12 @@ function renderFiscal({ table = true } = {}) {
   $('#fw-b').textContent = nm('b');
   $$('.fiscal-who button').forEach((b) => b.classList.toggle('active', b.dataset.who === p));
   $$('.vue-toggle button').forEach((b) => b.classList.toggle('active', b.dataset.vue === fiscalVue));
-  renderFiscalPrivacy(p);
-  if (!$('#fiscal-content').hidden) {
-    renderFiscalChart(p);
-    renderFiscalStats(p);
-    if (table && !editingFiscal()) renderFiscalTable(p);
-  }
+  renderFiscalChart(p);
+  renderFiscalStats(p);
+  if (table && !editingFiscal()) renderFiscalTable(p);
 }
 
 /* --- Ouverture, identité, navigation --- */
-
-function askWho() {
-  $('#who-choice').innerHTML = ['a', 'b'].map((p) => `<button type="button" class="btn who-btn ${p}" data-p="${p}"><i class="pin ${p}"></i>${esc(nm(p))}</button>`).join('');
-  $('#who-modal').hidden = false;
-}
-$('#who-choice').addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-p]');
-  if (!b) return;
-  me = b.dataset.p;
-  lsSet(meKey(), me);
-  fiscalWho = me;
-  lsSet('ostel-fiscal-qui', me);
-  $('#who-modal').hidden = true;
-  $('#fw-title').textContent = `Bienvenue ${nm(me)}`;
-  if (remote && remote.fiscal) remote.fiscal.start(me);
-  renderFiscal();
-});
 
 function openFiscal() {
   const page = $('#fiscal');
@@ -1883,22 +1755,19 @@ function openFiscal() {
   document.body.classList.add('fiscal-open');
   $('#fiscal-body').scrollTop = 0;
   fiscalUnlocked = false;
-  if (me) fiscalWho = lsGet('ostel-fiscal-qui') === 'b' ? 'b' : lsGet('ostel-fiscal-qui') === 'a' ? 'a' : me;
   const w = $('#fwelcome');
-  $('#fw-title').textContent = me ? `Bienvenue ${nm(me)}` : 'Bienvenue';
+  $('#fw-title').textContent = `Bienvenue ${nm(fiscalWho)}`;
   w.classList.remove('done', 'play');
   void w.offsetWidth;
   w.classList.add('play');
   clearTimeout(openFiscal.t);
-  openFiscal.t = setTimeout(() => { w.classList.add('done'); if (!me) askWho(); }, 2300);
-  if (me && remote && remote.fiscal) { remote.fiscal.start(me); remote.fiscal.retry(other(me)); }
+  openFiscal.t = setTimeout(() => w.classList.add('done'), 2300);
   renderFiscal();
   history.pushState({ fiscal: true }, '');
 }
 function closeFiscal(fromPop = false) {
   if ($('#fiscal').hidden) return;
   $('#fiscal').hidden = true;
-  $('#who-modal').hidden = true;
   fiscalUnlocked = false;
   document.body.classList.remove('fiscal-open');
   if (!fromPop && history.state && history.state.fiscal) history.back();
@@ -1906,12 +1775,11 @@ function closeFiscal(fromPop = false) {
 $('#open-fiscal').addEventListener('click', openFiscal);
 $('#fiscal-back').addEventListener('click', () => closeFiscal());
 addEventListener('popstate', () => closeFiscal(true));
-$('#fwelcome').addEventListener('click', () => { $('#fwelcome').classList.add('done'); if (!me) askWho(); });
+$('#fwelcome').addEventListener('click', () => $('#fwelcome').classList.add('done'));
 $$('.fiscal-who button').forEach((b) => b.addEventListener('click', () => {
   fiscalWho = b.dataset.who;
   lsSet('ostel-fiscal-qui', fiscalWho);
   fiscalUnlocked = false;
-  if (remote && remote.fiscal) remote.fiscal.retry(fiscalWho);
   renderFiscal();
 }));
 $$('.vue-toggle button').forEach((b) => b.addEventListener('click', () => {
@@ -1919,15 +1787,6 @@ $$('.vue-toggle button').forEach((b) => b.addEventListener('click', () => {
   lsSet('ostel-fiscal-vue', fiscalVue);
   renderFiscal();
 }));
-$('#share-toggle').addEventListener('change', (ev) => {
-  if (!(remote && remote.fiscal) || !me) return;
-  const on = ev.target.checked;
-  if (on && !confirm(`Partager tes bulletins de paie avec ${nm(other(me))} ? Elle ou il pourra les consulter, sans les modifier.`)) { ev.target.checked = false; return; }
-  fdocs[me].shared = on;
-  remote.fiscal.setShared(me, on);
-  renderFiscal({ table: false });
-});
-
 /* --- Saisie --- */
 
 const ftable = $('#fiscal-table');

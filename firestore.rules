@@ -22,8 +22,8 @@ service cloud.firestore {
       allow create: if connecte() && request.auth.token.email in request.resource.data.members;
       allow delete: if false;
 
-      // Bulletins de paie : un document par personne (a, b), privé par défaut.
-      // Seul le propriétaire modifie ; l'autre membre ne lit que si « shared » est activé.
+      // Ancien emplacement des bulletins (lot 8) : gardé pour que l'appli puisse
+      // les rapatrier dans le foyer puis supprimer ces documents.
       match /fiscal/{personne} {
         allow read: if connecte() && membre(foyerId) && (
           resource == null
