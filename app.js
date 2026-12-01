@@ -107,8 +107,17 @@ function normalize(s) {
     version: 2,
     month: typeof s?.month === 'string' && /^\d{4}-\d{2}$/.test(s.month) ? s.month : ymOf(),
     people: { a: str(s?.people?.a), b: str(s?.people?.b) },
-    incomes: {}, expenses: {}, pots: {}, accounts: {}, history: {},
+    incomes: {}, expenses: {}, pots: {}, accounts: {}, history: {}, fiscal: { a: {}, b: {} },
   };
+  // Bulletins de paie (mode optimisation fiscale) : fiscal.<personne>.<AAAA-MM>.<champ>
+  for (const p of ['a', 'b']) {
+    for (const [ym, row] of Object.entries(s?.fiscal?.[p] || {})) {
+      if (!/^\d{4}-\d{2}$/.test(ym) || !row || typeof row !== 'object') continue;
+      const r = {};
+      for (const k of ['sb', 'bf', 'bv', 'net', 'ni', 'pas', 'nap']) if (row[k] != null && row[k] !== '') r[k] = num(row[k]);
+      o.fiscal[p][ym] = r;
+    }
+  }
   for (const [id, e] of Object.entries(s?.expenses || {})) if (e && typeof e === 'object') o.expenses[id] = item(e);
   for (const [id, e] of Object.entries(s?.incomes || {})) if (e && typeof e === 'object') o.incomes[id] = { ...item(e), salary: !!e.salary };
   for (const [id, e] of Object.entries(s?.pots || {})) {
@@ -628,6 +637,7 @@ function renderLists() {
 document.addEventListener('focusout', () => setTimeout(() => { if (listsDirty && !editing()) renderLists(); }, 0));
 
 function renderAll() {
+  if (typeof renderFiscal === 'function' && !$('#fiscal').hidden) renderFiscal();
   renderNames();
   renderLists();
   renderTotals();
@@ -1435,6 +1445,242 @@ async function initRemote() {
   });
   $('#auth-out').addEventListener('click', () => { authMsg(''); F.signOut(auth); });
 }
+
+/* ---------- Mode optimisation fiscale ---------- */
+
+const FIELDS = [
+  { k: 'sb', label: 'Super brut' },
+  { k: 'bf', label: 'Brut fixe' },
+  { k: 'bv', label: 'Brut variable' },
+  { k: 'net', label: 'Net' },
+  { k: 'ni', label: 'Net imposable' },
+  { k: 'pas', label: 'Prélevé à la source' },
+  { k: 'nap', label: 'Net à payer' },
+];
+const ymNext = (ym) => { const d = ymDate(ym); d.setMonth(d.getMonth() + 1); return ymOf(d); };
+const ymShort = (ym) => new Intl.DateTimeFormat('fr-FR', { month: 'short' }).format(ymDate(ym)).replace('.', '');
+const pct = (n) => (n == null || !isFinite(n) ? '—' : `${String(Math.round(n * 1000) / 10).replace('.', ',')} %`);
+let fiscalWho = lsGet('ostel-fiscal-qui') === 'b' ? 'b' : 'a';
+
+// Paie saisie dans Ostel pour ce mois de paie (la paie d'octobre fait vivre novembre)
+function appNap(p, payYm) {
+  const budget = ymNext(payYm);
+  const h = budget === state.month ? monthSums() : state.history[budget];
+  const v = h ? num(h[p]) : 0;
+  return v > 0 ? v : null;
+}
+
+function fiscalMonths(p) {
+  const set = new Set(Object.keys(state.fiscal[p] || {}));
+  for (const ym of [...Object.keys(state.history), state.month]) if (appNap(p, ymPrev(ym))) set.add(ymPrev(ym));
+  if (!set.size) set.add(ymPrev(state.month));
+  return [...set].sort().reverse();
+}
+
+function fval(p, ym, k) {
+  const row = state.fiscal[p]?.[ym];
+  if (row && row[k] != null) return { v: row[k], auto: false };
+  if (k === 'nap') { const a = appNap(p, ym); if (a != null) return { v: a, auto: true }; }
+  return { v: null, auto: false };
+}
+const rowOf = (p, ym) => Object.fromEntries(FIELDS.map((f) => [f.k, fval(p, ym, f.k).v]));
+const brutOf = (r) => (r.bf != null || r.bv != null ? num(r.bf) + num(r.bv) : null);
+
+function yearStats(p) {
+  const years = {};
+  for (const ym of fiscalMonths(p)) {
+    const r = rowOf(p, ym);
+    if (!Object.values(r).some((v) => v != null)) continue;
+    (years[ym.slice(0, 4)] ||= []).push({ ym, r, brut: brutOf(r) });
+  }
+  const out = [];
+  for (const y of Object.keys(years).sort().reverse()) {
+    const rows = years[y];
+    const sum = (f, filter = () => true) => rows.filter(filter).reduce((t, x) => t + num(f(x)), 0);
+    const has = (...ks) => (x) => ks.every((k) => (k === 'brut' ? x.brut != null : x.r[k] != null));
+    const ratio = (num_, den, ...ks) => { const d = sum(den, has(...ks)); return d > 0 ? sum(num_, has(...ks)) / d : null; };
+    const napRows = rows.filter(has('nap'));
+    const brutRows = rows.filter(has('brut'));
+    out.push({
+      year: y,
+      months: rows.length,
+      brut: brutRows.length ? sum((x) => x.brut, has('brut')) : null,
+      nap: napRows.length ? sum((x) => x.r.nap, has('nap')) : null,
+      pas: rows.some(has('pas')) ? sum((x) => x.r.pas, has('pas')) : null,
+      ni: rows.some(has('ni')) ? sum((x) => x.r.ni, has('ni')) : null,
+      sb: rows.some(has('sb')) ? sum((x) => x.r.sb, has('sb')) : null,
+      tauxPas: ratio((x) => x.r.pas, (x) => x.r.ni, 'pas', 'ni'),
+      napBrut: ratio((x) => x.r.nap, (x) => x.brut, 'nap', 'brut'),
+      cotis: (() => { const r = ratio((x) => x.r.net, (x) => x.brut, 'net', 'brut'); return r == null ? null : 1 - r; })(),
+      patron: (() => { const r = ratio((x) => x.r.sb, (x) => x.brut, 'sb', 'brut'); return r == null ? null : r - 1; })(),
+      variable: ratio((x) => x.r.bv, (x) => x.brut, 'brut'),
+      moyNap: napRows.length ? sum((x) => x.r.nap, has('nap')) / napRows.length : null,
+      moyBrut: brutRows.length ? sum((x) => x.brut, has('brut')) / brutRows.length : null,
+    });
+  }
+  out.forEach((s, i) => {
+    const prev = out[i + 1];
+    s.evoNap = prev && prev.moyNap && s.moyNap ? s.moyNap / prev.moyNap - 1 : null;
+    s.evoBrut = prev && prev.moyBrut && s.moyBrut ? s.moyBrut / prev.moyBrut - 1 : null;
+  });
+  return out;
+}
+
+function renderFiscalChart(p) {
+  // Axe continu, mois par mois (les mois non renseignés restent des trous)
+  const known = fiscalMonths(p);
+  const months = [];
+  if (known.length) {
+    let ym = known[0];
+    const stop = known[known.length - 1];
+    while (months.length < 24) { months.unshift(ym); if (ym <= stop) break; ym = ymPrev(ym); }
+  }
+  const pts = months.map((ym) => { const r = rowOf(p, ym); return { ym, brut: brutOf(r), nap: r.nap }; });
+  const vals = pts.flatMap((x) => [x.brut, x.nap]).filter((v) => v != null);
+  const box = $('#fiscal-chart');
+  if (vals.length < 2) { box.innerHTML = '<p class="fempty">Renseigne au moins deux mois pour voir la courbe.</p>'; return; }
+  const W = 340, H = 150, L = 6, R = 6, T = 14, B = 22;
+  const max = Math.max(...vals) * 1.08, min = Math.min(0, Math.min(...vals));
+  const x = (i) => L + (pts.length === 1 ? 0 : (i * (W - L - R)) / (pts.length - 1));
+  const y = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
+  const line = (key) => {
+    const segs = []; let cur = [];
+    pts.forEach((pt, i) => { if (pt[key] == null) { if (cur.length) segs.push(cur); cur = []; } else cur.push(`${x(i).toFixed(1)},${y(pt[key]).toFixed(1)}`); });
+    if (cur.length) segs.push(cur);
+    return segs.map((s) => (s.length > 1 ? `<polyline points="${s.join(' ')}"/>` : '')).join('')
+      + pts.map((pt, i) => (pt[key] == null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(pt[key]).toFixed(1)}" r="2.4"/>`)).join('');
+  };
+  const step = Math.ceil(pts.length / 6);
+  const showLast = (pts.length - 1) % step === 0 || (pts.length - 1) % step >= step / 2;
+  const labels = pts.map((pt, i) => (i % step === 0 || (i === pts.length - 1 && showLast)
+    ? `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${ymShort(pt.ym)}${pt.ym.endsWith('-01') || i === 0 ? ' ' + pt.ym.slice(2, 4) : ''}</text>` : '')).join('');
+  const last = [...pts].reverse().find((pt) => pt.nap != null);
+  box.innerHTML = `
+    <div class="fchart-legend"><span class="lb"><i></i>Brut</span><span class="ln"><i></i>Net à payer</span>${last ? `<b>${eur(last.nap)} <small>${esc(ymShort(last.ym))}</small></b>` : ''}</div>
+    <svg viewBox="0 0 ${W} ${H}" class="fsvg" role="img" aria-label="Évolution du brut et du net à payer">
+      <line x1="${L}" x2="${W - R}" y1="${y(min)}" y2="${y(min)}" class="axis"/>
+      <g class="s-brut">${line('brut')}</g>
+      <g class="s-nap">${line('nap')}</g>
+      <g class="xl">${labels}</g>
+    </svg>`;
+}
+
+function renderFiscalStats(p) {
+  const st = yearStats(p);
+  const evo = (v) => (v == null ? '' : `<small class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : v < 0 ? '−' : ''}${pct(Math.abs(v))} vs année préc.</small>`);
+  const cell = (label, value, sub = '') => `<div class="fs"><span>${label}</span><b>${value}</b>${sub}</div>`;
+  $('#fiscal-stats').innerHTML = st.length ? st.map((s) => `
+    <div class="card fyear">
+      <div class="fyear-head"><b>${s.year}</b><span>${s.months} mois renseigné${s.months > 1 ? 's' : ''}</span></div>
+      <div class="fgrid">
+        ${cell('Brut cumulé', s.brut != null ? eur(s.brut) : '—', s.moyBrut ? `<small>${eur(s.moyBrut)} / mois</small>` : '')}
+        ${cell('Net à payer cumulé', s.nap != null ? eur(s.nap) : '—', s.moyNap ? `<small>${eur(s.moyNap)} / mois</small>` : '')}
+        ${cell('Taux de prélèvement', pct(s.tauxPas), s.pas != null ? `<small>${eur(s.pas)} prélevés</small>` : '<small>PAS / net imposable</small>')}
+        ${cell('Net à payer / brut', pct(s.napBrut), '<small>ce qui arrive vraiment</small>')}
+        ${cell('Cotisations salariales', pct(s.cotis), '<small>1 − net / brut</small>')}
+        ${cell('Charges patronales', pct(s.patron), s.sb != null ? `<small>coût employeur ${eur(s.sb)}</small>` : '<small>super brut / brut − 1</small>')}
+        ${cell('Part variable', pct(s.variable), '<small>du brut</small>')}
+        ${cell('Évolution', s.evoBrut != null ? `${s.evoBrut >= 0 ? '+' : '−'}${pct(Math.abs(s.evoBrut))}` : '—', s.evoBrut != null ? `<small>brut mensuel moyen</small>${evo(s.evoNap).replace('vs année préc.', 'net à payer')}` : '<small>vs année précédente</small>')}
+      </div>
+    </div>`).join('') : '<p class="fempty">Aucune donnée pour l\'instant.</p>';
+}
+
+const editingFiscal = () => { const el = document.activeElement; return el && el.matches('input') && el.closest('#fiscal-table'); };
+
+function renderFiscalTable(p) {
+  const months = fiscalMonths(p);
+  const rows = months.map((ym) => {
+    const linked = appNap(p, ym) != null;
+    const cells = FIELDS.map((f) => {
+      const { v, auto } = fval(p, ym, f.k);
+      return `<td><input class="f-in ${auto ? 'auto' : ''} ${f.k === 'nap' ? 'nap' : ''}" data-k="${f.k}" type="text" inputmode="decimal" value="${v != null ? esc(amountText(v) || '0') : ''}" placeholder="—" aria-label="${esc(f.label)} ${esc(ymLabel(ym))}"></td>`;
+    }).join('');
+    const del = !linked ? `<button type="button" class="icon-btn f-del" aria-label="Supprimer la ligne">${ICON_X}</button>` : '';
+    return `<tr data-ym="${ym}" class="${ym.endsWith('-12') ? 'year-end' : ''}"><th class="c-m">${esc(cap(ymShort(ym)))}</th><th class="c-y">${ym.slice(0, 4)}</th>${cells}<td class="c-del">${del}</td></tr>`;
+  }).join('');
+  $('#fiscal-table').innerHTML = `<table class="ftable">
+    <thead><tr><th class="c-m">Mois</th><th class="c-y">Année</th>${FIELDS.map((f) => `<th>${f.label}</th>`).join('')}<th class="c-del"></th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+  const oldest = months[months.length - 1];
+  const before = ymPrev(oldest);
+  $('#fiscal-add').textContent = `+ Ajouter ${ymMonth(before)} ${before.slice(0, 4)}`;
+}
+
+function renderFiscal({ table = true } = {}) {
+  const p = fiscalWho;
+  $('#fw-a').textContent = nm('a');
+  $('#fw-b').textContent = nm('b');
+  $$('.fiscal-who button').forEach((b) => b.classList.toggle('active', b.dataset.who === p));
+  renderFiscalChart(p);
+  renderFiscalStats(p);
+  if (table && !editingFiscal()) renderFiscalTable(p);
+}
+
+function openFiscal() {
+  const page = $('#fiscal');
+  page.hidden = false;
+  document.body.classList.add('fiscal-open');
+  $('#fiscal-body').scrollTop = 0;
+  const w = $('#fwelcome');
+  $('#fw-title').textContent = `Bienvenue ${nm(fiscalWho)}`;
+  w.classList.remove('done');
+  void w.offsetWidth;
+  w.classList.add('play');
+  clearTimeout(openFiscal.t);
+  openFiscal.t = setTimeout(() => w.classList.add('done'), 2300);
+  renderFiscal();
+  history.pushState({ fiscal: true }, '');
+}
+function closeFiscal(fromPop = false) {
+  if ($('#fiscal').hidden) return;
+  $('#fiscal').hidden = true;
+  document.body.classList.remove('fiscal-open');
+  if (!fromPop && history.state && history.state.fiscal) history.back();
+}
+$('#open-fiscal').addEventListener('click', openFiscal);
+$('#fiscal-back').addEventListener('click', () => closeFiscal());
+addEventListener('popstate', () => closeFiscal(true));
+$('#fwelcome').addEventListener('click', () => $('#fwelcome').classList.add('done'));
+$$('.fiscal-who button').forEach((b) => b.addEventListener('click', () => {
+  fiscalWho = b.dataset.who;
+  lsSet('ostel-fiscal-qui', fiscalWho);
+  renderFiscal();
+}));
+
+const ftable = $('#fiscal-table');
+ftable.addEventListener('input', (ev) => {
+  const inp = ev.target.closest('.f-in');
+  if (!inp) return;
+  const ym = inp.closest('tr').dataset.ym;
+  const raw = inp.value.trim();
+  inp.classList.remove('auto');
+  patch({ [`fiscal.${fiscalWho}.${ym}.${inp.dataset.k}`]: raw === '' ? DEL : num(raw) });
+  renderFiscal({ table: false });
+});
+ftable.addEventListener('change', (ev) => {
+  const inp = ev.target.closest('.f-in');
+  if (!inp) return;
+  const ym = inp.closest('tr').dataset.ym;
+  const { v, auto } = fval(fiscalWho, ym, inp.dataset.k);
+  inp.value = v != null ? amountText(v) || '0' : '';
+  inp.classList.toggle('auto', auto);
+});
+ftable.addEventListener('click', (ev) => {
+  const del = ev.target.closest('.f-del');
+  if (!del) return;
+  const ym = del.closest('tr').dataset.ym;
+  if (!confirm(`Supprimer la ligne ${ymLabel(ym)} ?`)) return;
+  patch({ [`fiscal.${fiscalWho}.${ym}`]: DEL });
+  renderFiscal();
+});
+$('#fiscal-add').addEventListener('click', () => {
+  const months = fiscalMonths(fiscalWho);
+  const ym = ymPrev(months[months.length - 1]);
+  patch({ [`fiscal.${fiscalWho}.${ym}`]: {} });
+  renderFiscal();
+  const row = $(`#fiscal-table tr[data-ym="${ym}"] .f-in`);
+  if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+});
 
 /* ---------- Démarrage ---------- */
 

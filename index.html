@@ -98,6 +98,15 @@
       <div id="account-list" class="stack"></div>
       <button class="btn-add" id="add-account" type="button">+ Ajouter un compte</button>
 
+      <h2 class="h">Outils</h2>
+      <div class="card data">
+        <button type="button" class="row-btn tool-btn" id="open-fiscal">
+          <span class="tool-ico"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></span>
+          <span>Mode optimisation fiscale<small>Évolution des salaires et statistiques</small></span>
+          <span class="chev">›</span>
+        </button>
+      </div>
+
       <h2 class="h" id="members-title" hidden>Membres du foyer</h2>
       <div class="card data" id="members-box" hidden></div>
 
@@ -142,6 +151,56 @@
       <span>Profil</span>
     </button>
   </nav>
+
+  <!-- Mode optimisation fiscale -->
+  <div class="fiscal" id="fiscal" hidden>
+    <div class="fwelcome" id="fwelcome">
+      <div class="fw-art">
+        <span class="coin c1">€</span><span class="coin c2">€</span><span class="coin c3">€</span>
+        <svg class="fw-house" viewBox="0 0 100 100"><path d="M50 12 84 42H16z"/><rect x="24" y="39" width="52" height="42" rx="5"/><rect class="door" x="43" y="56" width="14" height="25" rx="7"/></svg>
+        <svg class="fw-chart" viewBox="0 0 100 40"><path d="M4 34 L28 26 L48 29 L70 14 L96 6"/></svg>
+      </div>
+      <h2 id="fw-title">Bienvenue</h2>
+      <p>dans le mode optimisation fiscale</p>
+    </div>
+
+    <header class="fiscal-head">
+      <button type="button" class="back" id="fiscal-back" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div>
+        <p class="brand">Ostel</p>
+        <h1>Optimisation fiscale</h1>
+      </div>
+    </header>
+    <div class="fiscal-body" id="fiscal-body">
+      <div class="home-tabs fiscal-who">
+        <button type="button" data-who="a"><i class="pin a"></i><span id="fw-a">Samuel</span></button>
+        <button type="button" data-who="b"><i class="pin b"></i><span id="fw-b">Noémie</span></button>
+      </div>
+
+      <h2 class="h">Évolution mensuelle</h2>
+      <div class="card fchart" id="fiscal-chart"></div>
+
+      <h2 class="h">Statistiques par année</h2>
+      <div id="fiscal-stats" class="stack"></div>
+
+      <h2 class="h">Bulletins de paie</h2>
+      <p class="fhint">Une ligne par mois de paie. Le net à payer en <span class="auto-sample">bleu</span> vient d'Ostel : saisis une valeur pour le remplacer.</p>
+      <div class="ftable-wrap" id="fiscal-table"></div>
+      <button type="button" class="btn-add" id="fiscal-add"></button>
+
+      <details class="card lexique">
+        <summary>Lexique</summary>
+        <dl>
+          <dt>Super brut</dt><dd>Coût total pour l'employeur : brut + cotisations patronales.</dd>
+          <dt>Brut fixe / variable</dt><dd>Salaire de base et part variable (primes, heures sup, 13e mois…).</dd>
+          <dt>Net</dt><dd>Net avant impôt : brut − cotisations salariales.</dd>
+          <dt>Net imposable</dt><dd>Base de calcul de l'impôt sur le revenu (inclut la CSG/CRDS non déductible).</dd>
+          <dt>Prélevé à la source</dt><dd>Montant d'impôt retenu sur la fiche de paie.</dd>
+          <dt>Net à payer</dt><dd>Ce qui arrive sur le compte : net − prélèvement à la source.</dd>
+        </dl>
+      </details>
+    </div>
+  </div>
 
   <!-- Rappel de début de mois -->
   <div class="modal" id="modal" hidden>

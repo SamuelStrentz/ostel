@@ -845,3 +845,139 @@ body:not([data-screen="1"]) .sheet { opacity: 0; pointer-events: none; transform
 .invite .btn { width: auto; padding: 10px 14px; font-size: 14px; }
 .members-note { font-size: 12px; color: var(--muted); margin: 0; padding: 0 16px 12px; }
 #members-box[hidden], #members-title[hidden] { display: none; }
+
+/* =================== Lot 7 : mode optimisation fiscale =================== */
+.tool-btn { display: flex !important; align-items: center; gap: 12px; }
+.tool-btn > span:nth-child(2) { flex: 1; color: var(--ink); font-weight: 500; }
+.tool-btn small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+.tool-ico { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); display: grid; place-items: center; flex: 0 0 34px; }
+.tool-ico svg { width: 18px; height: 18px; stroke: var(--out); stroke-width: 2; fill: none; stroke-linecap: round; }
+.chev { color: var(--muted); font-size: 22px; line-height: 1; }
+
+.fiscal {
+  position: fixed; inset: 0; z-index: 15;
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  animation: slidein .28s cubic-bezier(.2,.8,.2,1);
+}
+.fiscal[hidden] { display: none; }
+@keyframes slidein { from { transform: translateX(30px); opacity: 0; } }
+body.fiscal-open .tabs, body.fiscal-open .sheet { visibility: hidden; }
+
+.fiscal-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: calc(var(--safe-t) + 18px) 14px 10px;
+  max-width: 760px; width: 100%; margin: 0 auto;
+}
+.fiscal-head .brand { margin: 0; font-size: 11px; }
+.fiscal-head h1 { margin: 2px 0 0; font-size: 22px; letter-spacing: -0.01em; }
+.back { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; flex: 0 0 40px; }
+.back svg { width: 20px; height: 20px; stroke: var(--ink); stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.fiscal-body { flex: 1; overflow-y: auto; padding: 6px 16px calc(var(--safe-b) + 40px); }
+.fiscal-body > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+.fiscal-who { grid-template-columns: 1fr 1fr !important; margin-top: 4px; }
+.fiscal-who button[data-who="a"].active { color: var(--a); }
+.fiscal-who button[data-who="b"].active { color: var(--b); }
+.fempty { color: var(--muted); font-size: 14px; text-align: center; padding: 18px 10px; margin: 0; }
+.fhint { font-size: 12px; color: var(--muted); margin: -4px 4px 10px; line-height: 1.45; }
+.auto-sample { color: var(--accent); font-weight: 600; }
+
+/* Animation de bienvenue */
+.fwelcome {
+  position: absolute; inset: 0; z-index: 5;
+  background: linear-gradient(160deg, #eaf1fd 0%, #f3f6fa 60%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; opacity: 0; pointer-events: none;
+}
+.fwelcome.play { opacity: 1; pointer-events: auto; }
+.fwelcome.done { opacity: 0; pointer-events: none; transition: opacity .45s ease; }
+.fwelcome h2 { margin: 18px 0 4px; font-size: 26px; color: var(--out); letter-spacing: -0.01em; opacity: 0; }
+.fwelcome p { margin: 0; color: var(--muted); font-size: 15px; opacity: 0; }
+.fwelcome.play h2 { animation: up .5s .55s ease forwards; }
+.fwelcome.play p { animation: up .5s .75s ease forwards; }
+.fw-art { position: relative; width: 140px; height: 140px; }
+.fw-house { position: absolute; left: 20px; top: 30px; width: 100px; height: 100px; fill: var(--out); transform: scale(0); }
+.fw-house .door { fill: #eaf1fd; }
+.fwelcome.play .fw-house { animation: pop .5s cubic-bezier(.3,1.6,.5,1) forwards; }
+.coin {
+  position: absolute; top: 0; width: 26px; height: 26px; border-radius: 50%;
+  background: #f2b84b; color: #8a5a10; font-weight: 800; font-size: 14px;
+  display: grid; place-items: center; box-shadow: inset 0 -2px 0 rgba(0,0,0,.12);
+  opacity: 0;
+}
+.c1 { left: 18px; } .c2 { left: 57px; } .c3 { left: 96px; }
+.fwelcome.play .c1 { animation: drop .7s .35s ease-in forwards; }
+.fwelcome.play .c2 { animation: drop .7s .5s ease-in forwards; }
+.fwelcome.play .c3 { animation: drop .7s .65s ease-in forwards; }
+.fw-chart { position: absolute; left: -10px; bottom: -22px; width: 160px; height: 64px; fill: none; stroke: var(--in); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 120; stroke-dashoffset: 120; }
+.fwelcome.play .fw-chart { animation: draw .8s 1s ease forwards; }
+@keyframes pop { to { transform: scale(1); } }
+@keyframes drop { 0% { opacity: 1; transform: translateY(-40px); } 70% { opacity: 1; transform: translateY(58px); } 100% { opacity: 0; transform: translateY(66px) scale(.6); } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* Graphique */
+.fchart { padding: 12px 12px 6px; }
+.fchart-legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--muted); margin: 0 4px 4px; }
+.fchart-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
+.fchart-legend .lb i { background: var(--out); }
+.fchart-legend .ln i { background: var(--in); }
+.fchart-legend b { margin-left: auto; color: var(--in); font-size: 14px; font-variant-numeric: tabular-nums; }
+.fchart-legend b small { color: var(--muted); font-weight: 500; font-size: 11px; }
+.fsvg { width: 100%; height: auto; display: block; }
+.fsvg .axis { stroke: var(--line); stroke-width: 1; }
+.fsvg polyline { fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.s-brut polyline { stroke: var(--out); } .s-brut circle { fill: var(--out); }
+.s-nap polyline { stroke: var(--in); } .s-nap circle { fill: var(--in); }
+.fsvg .xl text { font-size: 9px; fill: var(--muted); }
+
+/* Statistiques */
+.fyear { padding: 14px 14px 6px; }
+.fyear-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+.fyear-head b { font-size: 18px; }
+.fyear-head span { font-size: 12px; color: var(--muted); }
+.fgrid { display: grid; grid-template-columns: 1fr 1fr; }
+.fs { padding: 10px 4px; border-top: 1px solid var(--line); min-width: 0; }
+.fs:nth-child(odd) { padding-right: 10px; }
+.fs span { display: block; font-size: 12px; color: var(--muted); }
+.fs b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; margin: 2px 0 1px; white-space: nowrap; }
+.fs small { display: block; font-size: 11px; color: var(--muted); }
+.fs small.up { color: var(--in); } .fs small.down { color: var(--b); }
+
+/* Tableau des bulletins */
+.ftable-wrap {
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  touch-action: pan-x pan-y;
+}
+.ftable { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+.ftable th, .ftable td { padding: 0; border-bottom: 1px solid var(--line); background: var(--surface); }
+.ftable thead th {
+  font-size: 11px; font-weight: 600; color: var(--muted); text-align: right;
+  padding: 10px 8px; white-space: nowrap; position: sticky; top: 0; z-index: 1;
+  background: #f8fafd;
+}
+.ftable .c-m, .ftable .c-y { position: sticky; z-index: 2; text-align: left; padding: 0 8px; white-space: nowrap; font-weight: 600; }
+.ftable .c-m { left: 0; min-width: 52px; }
+.ftable .c-y { left: 52px; min-width: 50px; color: var(--muted); font-weight: 500; border-right: 1px solid var(--line); }
+.ftable thead .c-m, .ftable thead .c-y { z-index: 3; background: #f8fafd; }
+.ftable tbody th { font-size: 13px; }
+.ftable tr.year-end td, .ftable tr.year-end th { border-bottom: 2px solid #cdd8e6; }
+.f-in {
+  width: 92px; border: 0; background: transparent; outline: none;
+  text-align: right; font-size: 14px; padding: 11px 8px;
+  font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.f-in:focus { background: var(--accent-soft); }
+.f-in.nap { font-weight: 700; }
+.f-in.auto { color: var(--accent); }
+.f-in::placeholder { color: #c3cdd9; }
+.ftable .c-del { width: 34px; }
+.f-del { width: 28px; height: 28px; }
+#fiscal-add { margin-top: 10px; }
+
+.lexique { margin-top: 22px; padding: 0 16px; }
+.lexique summary { padding: 14px 0; font-weight: 600; font-size: 14px; cursor: pointer; }
+.lexique dl { margin: 0 0 14px; font-size: 13px; }
+.lexique dt { font-weight: 600; margin-top: 8px; }
+.lexique dd { margin: 2px 0 0; color: var(--muted); line-height: 1.4; }
