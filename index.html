@@ -109,6 +109,11 @@
           <span>Mode optimisation fiscale<small>Évolution des salaires et statistiques</small></span>
           <span class="chev">›</span>
         </button>
+        <button type="button" class="row-btn tool-btn" id="open-tuto">
+          <span class="tool-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17h.01"/></svg></span>
+          <span>Revoir le tutoriel<small>Les bases d'Ostel en 6 images</small></span>
+          <span class="chev">›</span>
+        </button>
       </div>
 
       <h2 class="h" id="members-title" hidden>Membres du foyer</h2>
@@ -207,13 +212,102 @@
         <summary>Lexique</summary>
         <dl>
           <dt>Super brut</dt><dd>Coût total pour l'employeur : brut + cotisations patronales.</dd>
-          <dt>Brut fixe / variable</dt><dd>Salaire de base et part variable (primes, heures sup, 13e mois…).</dd>
+          <dt>Brut fixe</dt><dd>Salaire brut de base, prévu au contrat.</dd>
+          <dt>Brut variable</dt><dd>Brut réel du mois : base + primes, heures sup, 13e mois… C'est lui qui compte comme brut du mois.</dd>
           <dt>Net</dt><dd>Net avant impôt : brut − cotisations salariales.</dd>
           <dt>Net imposable</dt><dd>Base de calcul de l'impôt sur le revenu (inclut la CSG/CRDS non déductible).</dd>
           <dt>Prélevé à la source</dt><dd>Montant d'impôt retenu sur la fiche de paie.</dd>
           <dt>Net à payer</dt><dd>Ce qui arrive sur le compte : net − prélèvement à la source.</dd>
         </dl>
       </details>
+    </div>
+  </div>
+
+  <!-- Tutoriel guidé -->
+  <div class="tuto" id="tuto" hidden>
+    <button type="button" class="tuto-skip" id="tuto-skip">Passer</button>
+    <div class="tuto-track" id="tuto-track">
+
+      <section class="tuto-slide">
+        <div class="tuto-art">
+          <div class="mk-phone">
+            <div class="mk-brand">OSTEL</div>
+            <div class="mk-card a"><span>Charges fixes</span><b>1 094 €</b></div>
+            <div class="mk-row"><div class="mk-pill sav"><span>Épargne</span><b>300 €</b></div><div class="mk-pill vivre"><span>Reste à vivre</span><b>+1 006 €</b></div></div>
+          </div>
+        </div>
+        <h2>Bienvenue dans Ostel</h2>
+        <p>En un coup d'œil : ce que tu dois virer pour tes charges, ce que tu mets de côté et ce qu'il te reste pour vivre.</p>
+      </section>
+
+      <section class="tuto-slide">
+        <div class="tuto-art">
+          <div class="mk-three">
+            <div class="mk-mini"><i></i><i></i><i></i><small>Postes</small></div>
+            <div class="mk-mini main"><b></b><i></i><i></i><small>Accueil</small></div>
+            <div class="mk-mini"><span class="mk-dot"></span><i></i><i></i><small>Profil</small></div>
+          </div>
+          <div class="mk-swipe"><span>‹ glisse ›</span></div>
+        </div>
+        <h2>Trois écrans, un geste</h2>
+        <p>Glisse vers la gauche pour tes <b>postes</b>, vers la droite pour ton <b>profil</b>. La barre du bas fait la même chose.</p>
+      </section>
+
+      <section class="tuto-slide">
+        <div class="tuto-art">
+          <div class="mk-phone">
+            <div class="mk-seg"><span>Entrées</span><span class="on">Sorties</span></div>
+            <div class="mk-line"><span>Loyer</span><b>700 €</b><em class="mk-lock"></em></div>
+            <div class="mk-line"><span>Internet</span><b>30 €</b><em class="mk-lock"></em></div>
+            <div class="mk-line open"><span>Assurance auto</span><b>56 €</b><em class="mk-lock open"></em></div>
+          </div>
+        </div>
+        <h2>Tes entrées et tes sorties</h2>
+        <p>Salaires d'un côté, charges de l'autre. Chaque ligne est <b>verrouillée</b> : touche le cadenas pour la modifier, sans fausse manip.</p>
+      </section>
+
+      <section class="tuto-slide">
+        <div class="tuto-art">
+          <div class="mk-modal">
+            <div class="mk-house"></div>
+            <b>Nouveau mois : décembre</b>
+            <div class="mk-field"><span>Salaire</span><em>2 450 €</em></div>
+            <div class="mk-btn">Enregistrer</div>
+          </div>
+          <div class="mk-tab">⌃ Historique</div>
+        </div>
+        <h2>Chaque début de mois</h2>
+        <p>Ostel te demande ta <b>paie du mois précédent</b>. Tire la petite languette en bas de l'accueil pour revoir l'historique.</p>
+      </section>
+
+      <section class="tuto-slide">
+        <div class="tuto-art">
+          <div class="mk-pots">
+            <div class="mk-pot"><span>Livret A</span><b>150 €</b><small>Cumul 1 200 €</small></div>
+            <div class="mk-pot"><span>Vacances</span><b>80 €</b><small>Cumul 320 €</small></div>
+            <div class="mk-pot add">+ Nouvelle épargne</div>
+          </div>
+        </div>
+        <h2>Ton épargne, par projet</h2>
+        <p>Crée tes petits comptes d'épargne et indique chaque mois combien tu y mets. Ostel suit le cumul pour toi.</p>
+      </section>
+
+      <section class="tuto-slide">
+        <div class="tuto-art">
+          <div class="mk-phone">
+            <div class="mk-toggle"><span>Mode couple</span><i></i></div>
+            <div class="mk-tool"><span class="mk-chart"></span><span>Optimisation fiscale</span></div>
+            <div class="mk-tool"><span class="mk-sync"></span><span>Synchronisation</span></div>
+          </div>
+        </div>
+        <h2>Seul ou à deux</h2>
+        <p>Dans le <b>profil</b>, passe en mode couple pour partager les charges, et ouvre le <b>mode optimisation fiscale</b> pour suivre tes salaires et simuler tes impôts.</p>
+      </section>
+
+    </div>
+    <div class="tuto-foot">
+      <div class="tuto-dots" id="tuto-dots"></div>
+      <button type="button" class="btn primary" id="tuto-next">Suivant</button>
     </div>
   </div>
 

@@ -1098,3 +1098,97 @@ body.solo .ex-del { margin-left: auto; }
 .ftable th.h-calc { color: var(--accent); }
 .f-calc { text-align: right; padding: 0 8px !important; font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; background: #f8fafd !important; }
 .f-calc.warn { color: #b5832a; font-weight: 600; }
+
+/* =================== Lot 12 : tutoriel =================== */
+.tuto {
+  position: fixed; inset: 0; z-index: 28;
+  background: linear-gradient(170deg, #e9f0fc 0%, var(--bg) 55%);
+  display: flex; flex-direction: column;
+  padding: calc(var(--safe-t) + 12px) 0 calc(var(--safe-b) + 18px);
+  animation: fade .25s ease;
+}
+.tuto[hidden] { display: none; }
+.tuto-skip { align-self: flex-end; margin-right: 16px; border: 0; background: transparent; color: var(--muted); font-size: 14px; font-weight: 500; padding: 8px; }
+.tuto-track { flex: 1; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.tuto-track::-webkit-scrollbar { display: none; }
+.tuto-slide {
+  flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 0 28px; text-align: center;
+}
+.tuto-slide h2 { font-size: 23px; letter-spacing: -0.01em; margin: 26px 0 8px; color: var(--ink); }
+.tuto-slide p { font-size: 15px; line-height: 1.5; color: var(--muted); margin: 0; max-width: 340px; }
+.tuto-slide p b { color: var(--ink); }
+.tuto-art { position: relative; width: 260px; height: 250px; display: grid; place-items: center; }
+.tuto-slide .tuto-art > * { transform: translateY(14px) scale(.96); opacity: 0; transition: transform .5s cubic-bezier(.2,.8,.2,1), opacity .4s; }
+.tuto-slide.active .tuto-art > * { transform: none; opacity: 1; }
+.tuto-slide.active .tuto-art > *:nth-child(2) { transition-delay: .15s; }
+.tuto-foot { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 0 24px; }
+.tuto-foot .btn { max-width: 340px; }
+.tuto-dots { display: flex; gap: 8px; }
+.tuto-dots span { width: 7px; height: 7px; border-radius: 999px; background: #cbd6e4; transition: width .25s, background .25s; cursor: pointer; }
+.tuto-dots span.on { width: 22px; background: var(--out); }
+
+/* Maquettes simplifiées */
+.mk-phone {
+  width: 220px; min-height: 210px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 26px; padding: 18px 14px; box-shadow: 0 10px 30px rgba(35,77,196,.12);
+  display: flex; flex-direction: column; gap: 10px; text-align: left;
+}
+.mk-brand { font-size: 10px; font-weight: 700; letter-spacing: .14em; color: var(--out); }
+.mk-card { border-radius: 16px; padding: 12px; background: var(--a-tint); }
+.mk-card span, .mk-pill span { display: block; font-size: 10px; color: var(--muted); }
+.mk-card b { font-size: 24px; color: var(--ink); }
+.mk-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mk-pill { border-radius: 12px; padding: 8px 10px; }
+.mk-pill b { font-size: 14px; }
+.mk-pill.sav { background: var(--sav-tint); } .mk-pill.sav b { color: var(--sav); }
+.mk-pill.vivre { background: var(--bg); } .mk-pill.vivre b { color: var(--in); }
+
+.mk-three { display: flex; align-items: center; gap: 10px; }
+.mk-mini { width: 66px; height: 120px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; gap: 6px; position: relative; }
+.mk-mini.main { width: 84px; height: 150px; border-color: var(--out); box-shadow: 0 8px 20px rgba(35,77,196,.15); }
+.mk-mini i { height: 6px; border-radius: 4px; background: #e3e9f2; }
+.mk-mini b { height: 26px; border-radius: 8px; background: var(--a-tint); }
+.mk-mini .mk-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); }
+.mk-mini small { position: absolute; bottom: -20px; left: 0; right: 0; text-align: center; font-size: 10px; color: var(--muted); }
+.mk-swipe { position: absolute; bottom: 4px; }
+.mk-swipe span { display: inline-block; font-size: 12px; font-weight: 600; color: var(--out); background: var(--accent-soft); padding: 5px 12px; border-radius: 999px; animation: nudge 1.6s ease-in-out infinite; }
+@keyframes nudge { 0%, 100% { transform: translateX(-8px); } 50% { transform: translateX(8px); } }
+
+.mk-seg { display: grid; grid-template-columns: 1fr 1fr; background: #e6ecf4; border-radius: 10px; padding: 3px; font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; }
+.mk-seg span { padding: 5px; border-radius: 8px; }
+.mk-seg .on { background: var(--surface); color: var(--out); }
+.mk-line { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 9px 10px; font-size: 13px; }
+.mk-line span { flex: 1; color: #6c7b8e; }
+.mk-line b { font-size: 13px; color: #6c7b8e; }
+.mk-line.open { border-color: var(--accent); }
+.mk-line.open span, .mk-line.open b { color: var(--ink); }
+.mk-lock { width: 12px; height: 10px; border: 2px solid #a7b3c2; border-radius: 3px; position: relative; margin-top: 4px; }
+.mk-lock::before { content: ""; position: absolute; left: 1px; top: -7px; width: 6px; height: 6px; border: 2px solid #a7b3c2; border-bottom: 0; border-radius: 5px 5px 0 0; }
+.mk-lock.open { border-color: var(--accent); }
+.mk-lock.open::before { border-color: var(--accent); transform: translateX(4px) rotate(-12deg); }
+
+.mk-modal { width: 220px; background: var(--surface); border-radius: 22px; padding: 16px; box-shadow: 0 10px 30px rgba(35,77,196,.14); text-align: left; display: flex; flex-direction: column; gap: 10px; }
+.mk-house { width: 30px; height: 30px; border-radius: 10px; background: var(--accent-soft); position: relative; }
+.mk-house::after { content: ""; position: absolute; inset: 8px; background: var(--out); clip-path: polygon(50% 0, 100% 45%, 100% 100%, 0 100%, 0 45%); }
+.mk-modal b { font-size: 14px; }
+.mk-field { display: flex; justify-content: space-between; background: var(--bg); border-radius: 10px; padding: 9px 12px; font-size: 13px; }
+.mk-field em { font-style: normal; font-weight: 700; }
+.mk-btn { background: var(--out); color: #fff; text-align: center; border-radius: 10px; padding: 9px; font-size: 13px; font-weight: 600; }
+.mk-tab { position: absolute; bottom: -4px; font-size: 11px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 10px 10px 0 0; padding: 4px 14px; }
+
+.mk-pots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 240px; }
+.mk-pot { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--sav); border-radius: 14px; padding: 10px; text-align: left; }
+.mk-pot span { display: block; font-size: 12px; font-weight: 600; }
+.mk-pot b { display: block; font-size: 18px; color: var(--sav); margin: 4px 0 2px; }
+.mk-pot small { font-size: 10px; color: var(--muted); }
+.mk-pot.add { grid-column: 1 / -1; border: 1.5px dashed #e3c99a; color: var(--sav); font-size: 12px; font-weight: 600; text-align: center; }
+
+.mk-toggle { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; padding: 6px 2px; }
+.mk-toggle i { width: 36px; height: 22px; border-radius: 999px; background: var(--in); position: relative; }
+.mk-toggle i::after { content: ""; position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.mk-tool { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 9px 10px; font-size: 12px; font-weight: 500; }
+.mk-chart, .mk-sync { width: 24px; height: 24px; border-radius: 8px; background: var(--accent-soft); position: relative; }
+.mk-chart::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 6px; height: 10px; border-left: 2px solid var(--out); border-bottom: 2px solid var(--out); }
+.mk-sync::after { content: ""; position: absolute; inset: 7px; border-radius: 50%; border: 2px solid var(--in); border-right-color: transparent; }

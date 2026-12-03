@@ -81,8 +81,9 @@ export function parsePayslip(raw) {
   }
 
   if (brut != null) {
-    out.bv = base != null && brut > base ? r2(brut - base) : 0;
-    out.bf = r2(brut - out.bv);
+    // Brut fixe = salaire de base ; brut variable = brut réel du mois (base + primes…)
+    out.bv = r2(brut);
+    out.bf = base != null ? r2(base) : r2(brut);
   }
 
   // Coût global (super brut) : en ligne, ou dans le tableau récapitulatif

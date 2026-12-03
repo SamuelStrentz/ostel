@@ -11,7 +11,7 @@ const V1_KEY = 'ostel-v1';
 const SEG_KEY = 'ostel-segment';
 const VIEW_KEY = 'ostel-vue';
 const FIREBASE_VERSION = '10.14.1';
-const APP_VERSION = 'lot 11';
+const APP_VERSION = 'lot 12';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -58,6 +58,7 @@ function defaultState() {
   const expenses = Object.fromEntries(base.map(([label, amount], i) => [ids[i], { label, amount, payers: ['a', 'b'], order: i }]));
   return {
     version: 2,
+    fiscalFormat: 2,
     mode: 'couple',
     month: ymOf(),
     people: { a: 'Samuel', b: 'Noémie' },
@@ -81,6 +82,7 @@ function starterState(a) {
   const ids = base.map(() => uid());
   return {
     version: 2,
+    fiscalFormat: 2,
     mode: 'solo',
     month: ymOf(),
     people: { a: a || '', b: '' },
@@ -119,6 +121,7 @@ function normalize(s) {
   const o = {
     version: 2,
     month: typeof s?.month === 'string' && /^\d{4}-\d{2}$/.test(s.month) ? s.month : ymOf(),
+    fiscalFormat: s?.fiscalFormat === 2 ? 2 : 1,
     // Foyers créés avant le mode célibataire : en couple s'il y a un second prénom
     mode: s?.mode === 'solo' || s?.mode === 'couple' ? s.mode : str(s?.people?.b).trim() ? 'couple' : 'solo',
     people: { a: str(s?.people?.a), b: str(s?.people?.b) },
@@ -162,10 +165,11 @@ function normalize(s) {
 function loadLocal() {
   try { const s = JSON.parse(lsGet(LOCAL_KEY)); if (s && s.version === 2) return normalize(s); } catch (e) { /* illisible */ }
   try { const v1 = JSON.parse(lsGet(V1_KEY)); if (v1 && Array.isArray(v1.expenses)) return fromV1(v1); } catch (e) { /* illisible */ }
-  return defaultState();
+  return normalize(defaultState());
 }
 const saveLocal = () => lsSet(LOCAL_KEY, JSON.stringify(state));
 
+const firstRun = !lsGet(LOCAL_KEY) && !lsGet(V1_KEY);
 let state = loadLocal();
 let remote = null;
 let ready = !firebaseConfig;
@@ -955,7 +959,7 @@ function checkRollover() {
 const reminderKey = () => `ostel-rappel-${state.month}`;
 
 function maybeRemind() {
-  if (!ready || !$('#auth').hidden) return;
+  if (!ready || !$('#auth').hidden || !$('#tuto').hidden) return;
   const salaries = sorted(state.incomes).filter((i) => i.salary);
   if (!salaries.length || salaries.every((i) => i.amount > 0)) return;
   if (lsGet(reminderKey())) return;
@@ -1397,7 +1401,7 @@ async function initRemote() {
         ready = true;
         checkRollover();
         maybeRemind();
-        recoverFiscal();
+        recoverFiscal().then(migrateFiscalFormat);
       }
     }, (err) => {
       console.error(err);
@@ -1440,7 +1444,7 @@ async function initRemote() {
       saveLocal();
       lsSet(savedKey(), newRef.id);
       connect();
-      setTimeout(() => toast('Foyer créé. Tu pourras passer en mode couple dans le Profil.'), 600);
+      setTimeout(() => openTuto(), 400);
     } catch (e) { console.error(e); authMsg('Création impossible. Vérifie ta connexion.'); }
   });
   $('#foyer-retry').addEventListener('click', () => { authMsg(''); connect(true); });
@@ -1518,6 +1522,20 @@ async function initRemote() {
 
 /* ---------- Mode optimisation fiscale ---------- */
 
+// Avant le lot 12, l'import rangeait la prime seule dans « brut variable ».
+// Désormais brut variable = brut réel du mois (base + primes) : on convertit une fois.
+function migrateFiscalFormat() {
+  if (state.fiscalFormat === 2) return;
+  const pp = { fiscalFormat: 2 };
+  for (const p of ['a', 'b']) {
+    for (const [ym, r] of Object.entries((state.fiscal && state.fiscal[p]) || {})) {
+      if (r.bv != null && r.bf != null && r.bv < r.bf * 0.5) pp[`fiscal.${p}.${ym}.bv`] = Math.round((r.bf + r.bv) * 100) / 100;
+    }
+  }
+  patch(pp);
+}
+
+
 
 const FIELDS = [
   { k: 'sb', label: 'Super brut' },
@@ -1565,7 +1583,10 @@ function fval(p, ym, k) {
   return { v: null, auto: false };
 }
 const rowOf = (p, ym) => Object.fromEntries(FIELDS.map((f) => [f.k, fval(p, ym, f.k).v]));
-const brutOf = (r) => (r.bf != null || r.bv != null ? num(r.bf) + num(r.bv) : null);
+// Brut du mois = brut variable (base + primes) ; à défaut, le brut fixe (base)
+const brutOf = (r) => (r.bv != null ? num(r.bv) : r.bf != null ? num(r.bf) : null);
+// Variations du mois (primes, heures sup…) = brut variable − brut fixe
+const variaOf = (r) => (r.bv != null && r.bf != null ? r.bv - r.bf : null);
 
 /* --- Statistiques --- */
 
@@ -1586,7 +1607,9 @@ function yearStats(p) {
     const cnt = (k) => rows.filter(has(k)).length;
     const s = {
       year: y, rows, months: rows.length,
-      brut: tot('brut'), nap: tot('nap'), pas: tot('pas'), ni: tot('ni'), sb: tot('sb'), net: tot('net'), bv: tot('bv'),
+      brut: tot('brut'), nap: tot('nap'), pas: tot('pas'), ni: tot('ni'), sb: tot('sb'), net: tot('net'),
+      base: rows.some((x) => variaOf(x.r) != null) ? rows.reduce((t, x) => t + (variaOf(x.r) != null ? x.r.bf : 0), 0) : null,
+      varia: rows.some((x) => variaOf(x.r) != null) ? rows.reduce((t, x) => t + num(variaOf(x.r)), 0) : null,
       moyNap: cnt('nap') ? tot('nap') / cnt('nap') : null,
       moyBrut: cnt('brut') ? tot('brut') / cnt('brut') : null,
       // Taux de PAS : sur le net imposable si connu, sinon sur le net avant impôt
@@ -1596,7 +1619,7 @@ function yearStats(p) {
       patron: (() => { const r = ratio((x) => x.r.sb, (x) => x.brut, 'sb', 'brut'); return r == null ? null : r - 1; })(),
       deltaSb: rows.some(has('sb', 'brut')) ? sum((x) => x.r.sb - x.brut, has('sb', 'brut')) : null,
       partEtat: (() => { const r = ratio((x) => x.r.nap, (x) => x.r.sb, 'nap', 'sb'); return r == null ? null : 1 - r; })(),
-      variable: ratio((x) => x.r.bv, (x) => x.brut, 'brut'),
+      variable: ratio((x) => variaOf(x.r), (x) => x.r.bv, 'bv', 'bf'),
       best: rows.filter(has('nap')).sort((m, n) => n.r.nap - m.r.nap)[0] || null,
     };
     out.push(s);
@@ -1728,7 +1751,7 @@ function renderFiscalStats(p) {
   $('#fiscal-stats').innerHTML = st.length ? st.map((s) => {
     const open = openYears.has(s.year) ? openYears.get(s.year) : s.year === cur;
     const cells = detail ? [
-      cell('Brut cumulé', s.brut != null ? eur(s.brut) : '—', s.brut != null ? `<small>fixe ${eur(s.brut - num(s.bv))} + variable ${eur(num(s.bv))} · ${s.rows.filter((x) => x.brut != null).length} mois</small>` : ''),
+      cell('Brut cumulé', s.brut != null ? eur(s.brut) : '—', s.brut != null ? `<small>${s.varia != null ? `base ${eur(s.base)} + variations ${s.varia >= 0 ? '' : '−'}${eur(Math.abs(s.varia))} · ` : ''}${s.rows.filter((x) => x.brut != null).length} mois</small>` : ''),
       cell('Net à payer cumulé', s.nap != null ? eur(s.nap) : '—', s.moyNap ? `<small>${eur(s.moyNap)} / mois</small>` : ''),
       cell('Taux de prélèvement', pct(s.tauxPas), s.pas != null ? `<small>${eur(s.pas)} prélevés</small>` : '<small>PAS / net imposable</small>'),
       cell('Net à payer / brut', pct(s.napBrut), '<small>ce qui arrive vraiment</small>'),
@@ -1757,12 +1780,11 @@ function renderFiscalStats(p) {
 const editingFiscal = () => { const el = document.activeElement; return el && el.matches('input') && el.closest('#fiscal-table'); };
 const canEdit = (p) => fStatus(p) === 'mine' && fiscalUnlocked;
 
-// Brut total calculé (fixe + variable), signalé s'il dépasse le super brut
+// Variations du mois (primes, heures sup…) : brut variable − brut fixe
 function calcCell(p, ym) {
-  const r = rowOf(p, ym);
-  const b = brutOf(r);
-  const warn = b != null && r.sb != null && b > r.sb;
-  return `<td class="f-calc ${warn ? 'warn' : ''}" title="${warn ? 'Brut supérieur au super brut : vérifie le brut fixe et le brut variable' : 'Brut fixe + brut variable'}">${b != null ? esc(amountText(b) || '0') : '—'}${warn ? ' ⚠' : ''}</td>`;
+  const v = variaOf(rowOf(p, ym));
+  const txt = v == null ? '—' : `${v > 0.004 ? '+' : v < -0.004 ? '−' : ''}${amountText(Math.abs(v)) || '0'}`;
+  return `<td class="f-calc ${v < -0.004 ? 'warn' : ''}" title="Brut variable − brut fixe">${esc(txt)}</td>`;
 }
 
 function renderFiscalTable(p) {
@@ -1783,7 +1805,7 @@ function renderFiscalTable(p) {
   const wrap = $('#fiscal-table');
   wrap.classList.toggle('locked', !edit);
   wrap.innerHTML = `<table class="ftable ${fiscalVue}">
-    <thead><tr><th class="c-m">Mois</th><th class="c-y">Année</th>${cols.map((f) => `<th>${f.label}</th>${f.k === 'bv' && fiscalVue === 'detail' ? '<th class="h-calc">Brut total</th>' : ''}`).join('')}<th class="c-del"></th></tr></thead>
+    <thead><tr><th class="c-m">Mois</th><th class="c-y">Année</th>${cols.map((f) => `<th>${f.label}</th>${f.k === 'bv' && fiscalVue === 'detail' ? '<th class="h-calc">Variations</th>' : ''}`).join('')}<th class="c-del"></th></tr></thead>
     <tbody>${rows}</tbody></table>`;
   const before = ymPrev(months[months.length - 1]);
   const label = `${ymMonth(before)} ${before.slice(0, 4)}`;
@@ -1951,15 +1973,53 @@ $('#imp-ok').addEventListener('click', () => {
   if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
 });
 
+/* ---------- Tutoriel guidé ---------- */
+
+const tuto = $('#tuto');
+const track = $('#tuto-track');
+const slides = $$('.tuto-slide', track);
+let tutoIndex = 0;
+$('#tuto-dots').innerHTML = slides.map((_, i) => `<span data-i="${i}"></span>`).join('');
+
+function tutoGo(i, smooth = true) {
+  tutoIndex = Math.max(0, Math.min(slides.length - 1, i));
+  track.scrollTo({ left: tutoIndex * track.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+  tutoSync();
+}
+function tutoSync() {
+  $$('#tuto-dots span').forEach((d, k) => d.classList.toggle('on', k === tutoIndex));
+  $('#tuto-next').textContent = tutoIndex === slides.length - 1 ? 'C\'est parti' : 'Suivant';
+  slides.forEach((sl, k) => sl.classList.toggle('active', k === tutoIndex));
+}
+function openTuto() {
+  tuto.hidden = false;
+  requestAnimationFrame(() => tutoGo(0, false));
+}
+function closeTuto() {
+  tuto.hidden = true;
+  lsSet('ostel-tuto', '1');
+  maybeRemind();
+}
+track.addEventListener('scroll', () => {
+  const i = Math.round(track.scrollLeft / track.clientWidth);
+  if (i !== tutoIndex) { tutoIndex = i; tutoSync(); }
+}, { passive: true });
+$('#tuto-next').addEventListener('click', () => (tutoIndex === slides.length - 1 ? closeTuto() : tutoGo(tutoIndex + 1)));
+$('#tuto-skip').addEventListener('click', closeTuto);
+$('#tuto-dots').addEventListener('click', (ev) => { const d = ev.target.closest('[data-i]'); if (d) tutoGo(Number(d.dataset.i)); });
+$('#open-tuto').addEventListener('click', openTuto);
+
 /* ---------- Démarrage ---------- */
 
 setView(['a', 'b', 'foyer'].includes(view) ? view : 'foyer');
 renderAll();
 requestAnimationFrame(() => go(1, false));
+if (!firebaseConfig && firstRun && !lsGet('ostel-tuto')) openTuto();
 
 if (firebaseConfig) {
   initRemote();
 } else {
+  migrateFiscalFormat();
   checkRollover();
   maybeRemind();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkRollover(); maybeRemind(); } });
