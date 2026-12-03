@@ -1071,3 +1071,30 @@ details.fyear[open] { padding-bottom: 6px; }
 .fh-title h1 { font-size: 22px; white-space: normal; }
 .fchart-legend { flex-wrap: wrap; row-gap: 4px; }
 .fchart-legend > span { white-space: nowrap; }
+
+/* =================== Lot 11 =================== */
+/* Mode célibataire */
+.mode-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.mode-row b { display: block; font-size: 15px; font-weight: 600; }
+.mode-row small { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+.auth-note { font-size: 12px; color: var(--muted); margin: 0; text-align: left; }
+body.solo .couple-only,
+body.solo #s-home .home-tabs,
+body.solo .payers,
+body.solo .acc .split,
+body.solo #members-title, body.solo #members-box,
+body.solo .fiscal-who,
+body.solo .h-bar .hb, body.solo .h-sub > span:nth-child(2), body.solo .h-sav > span:nth-child(3),
+body.solo .modal-field .pin { display: none !important; }
+body.solo .ex-bottom { justify-content: flex-start; }
+body.solo .tag { margin-left: 0; max-width: 60%; }
+body.solo .ex-del { margin-left: auto; }
+
+/* Graphique : axe des ordonnées */
+.fsvg .grid line { stroke: #edf1f6; stroke-width: 1; }
+.fsvg .yl text { font-size: 9px; fill: var(--muted); }
+
+/* Brut total calculé */
+.ftable th.h-calc { color: var(--accent); }
+.f-calc { text-align: right; padding: 0 8px !important; font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; background: #f8fafd !important; }
+.f-calc.warn { color: #b5832a; font-weight: 600; }

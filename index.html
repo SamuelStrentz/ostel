@@ -90,8 +90,12 @@
 
       <h2 class="h">Prénoms</h2>
       <div class="card names">
-        <label class="name-row"><span class="pin a"></span><input id="name-a" type="text" autocomplete="off" placeholder="Prénom"></label>
-        <label class="name-row"><span class="pin b"></span><input id="name-b" type="text" autocomplete="off" placeholder="Prénom"></label>
+        <label class="name-row"><span class="pin a"></span><input id="name-a" type="text" autocomplete="off" placeholder="Ton prénom"></label>
+        <label class="name-row couple-only"><span class="pin b"></span><input id="name-b" type="text" autocomplete="off" placeholder="Prénom du conjoint"></label>
+        <div class="mode-row">
+          <span><b>Mode couple</b><small id="mode-sub">Budget à deux, comptes joints et répartition.</small></span>
+          <label class="switch"><input type="checkbox" id="mode-toggle"><i></i></label>
+        </div>
       </div>
 
       <h2 class="h">Comptes</h2>
@@ -283,12 +287,12 @@
           <h2>Créer votre foyer</h2>
           <div class="auth-form">
             <input type="text" id="foyer-name-a" placeholder="Ton prénom" autocomplete="given-name">
-            <input type="text" id="foyer-name-b" placeholder="Prénom de ton conjoint">
+            <p class="auth-note">Tu démarres seul ; tu pourras passer en mode couple dans le Profil.</p>
             <button type="button" class="btn primary" id="foyer-create">Créer le foyer</button>
           </div>
         </div>
         <div class="auth-box">
-          <h2>Ton conjoint l'a déjà créé ?</h2>
+          <h2>Ton conjoint a déjà créé votre foyer ?</h2>
           <p>Demande-lui de t'ajouter dans <b>Profil → Membres du foyer</b> avec cette adresse, puis :</p>
           <button type="button" class="btn ghost" id="foyer-retry">J'ai été ajouté, réessayer</button>
         </div>

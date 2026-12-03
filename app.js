@@ -11,7 +11,7 @@ const V1_KEY = 'ostel-v1';
 const SEG_KEY = 'ostel-segment';
 const VIEW_KEY = 'ostel-vue';
 const FIREBASE_VERSION = '10.14.1';
-const APP_VERSION = 'lot 10';
+const APP_VERSION = 'lot 11';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -58,6 +58,7 @@ function defaultState() {
   const expenses = Object.fromEntries(base.map(([label, amount], i) => [ids[i], { label, amount, payers: ['a', 'b'], order: i }]));
   return {
     version: 2,
+    mode: 'couple',
     month: ymOf(),
     people: { a: 'Samuel', b: 'Noémie' },
     incomes: {
@@ -74,20 +75,19 @@ function defaultState() {
   };
 }
 
-function starterState(a, b) {
+// Nouveau foyer : mode célibataire par défaut
+function starterState(a) {
   const base = [['Loyer', 0], ['Électricité & gaz', 0], ['Eau', 0], ['Internet', 0], ['Assurance habitation', 0], ['Courses', 0]];
   const ids = base.map(() => uid());
   return {
     version: 2,
+    mode: 'solo',
     month: ymOf(),
-    people: { a: a || '', b: b || '' },
-    incomes: {
-      [uid()]: { label: 'Salaire', amount: 0, payers: ['a'], salary: true, order: 0 },
-      [uid()]: { label: 'Salaire', amount: 0, payers: ['b'], salary: true, order: 1 },
-    },
-    expenses: Object.fromEntries(base.map(([label, amount], i) => [ids[i], { label, amount, payers: ['a', 'b'], order: i }])),
+    people: { a: a || '', b: '' },
+    incomes: { [uid()]: { label: 'Salaire', amount: 0, payers: ['a'], salary: true, order: 0 } },
+    expenses: Object.fromEntries(base.map(([label, amount], i) => [ids[i], { label, amount, payers: ['a'], order: i }])),
     pots: {},
-    accounts: { [uid()]: { name: 'Compte joint', split: 50, items: ids, order: 0 } },
+    accounts: { [uid()]: { name: 'Compte courant', split: 100, items: ids, order: 0 } },
     history: {},
   };
 }
@@ -119,6 +119,8 @@ function normalize(s) {
   const o = {
     version: 2,
     month: typeof s?.month === 'string' && /^\d{4}-\d{2}$/.test(s.month) ? s.month : ymOf(),
+    // Foyers créés avant le mode célibataire : en couple s'il y a un second prénom
+    mode: s?.mode === 'solo' || s?.mode === 'couple' ? s.mode : str(s?.people?.b).trim() ? 'couple' : 'solo',
     people: { a: str(s?.people?.a), b: str(s?.people?.b) },
     incomes: {}, expenses: {}, pots: {}, accounts: {}, history: {}, fiscal: { a: {}, b: {} },
   };
@@ -214,14 +216,17 @@ function accountOf(itemId) {
 
 /* ---------- Calcul ---------- */
 
+const solo = () => state.mode === 'solo';
+
 function share(id, x, p) {
+  if (solo()) return p === 'a' ? num(x.amount) : 0;
   if (!x.payers.includes(p)) return 0;
   if (x.payers.length === 1) return num(x.amount);
   const acc = accountOf(id);
   const r = acc ? acc.split / 100 : 0.5;
   return num(x.amount) * (p === 'a' ? r : 1 - r);
 }
-const incomeShare = (i, p) => (i.payers.includes(p) ? num(i.amount) / i.payers.length : 0);
+const incomeShare = (i, p) => (solo() ? (p === 'a' ? num(i.amount) : 0) : i.payers.includes(p) ? num(i.amount) / i.payers.length : 0);
 
 function compute() {
   const r = {};
@@ -237,7 +242,7 @@ function compute() {
     const dOut = directOut.reduce((t, [id, e]) => t + share(id, e, p), 0);
     if (dOut > 0.004) x.lines.push({ name: 'Payé en direct', value: dOut });
     x.out += dOut;
-    x.sav = Object.values(state.pots).reduce((t, k) => t + (k.owner === p ? num(k.amount) : 0), 0);
+    x.sav = Object.values(state.pots).reduce((t, k) => t + (k.owner === p && !(solo() && p === 'b') ? num(k.amount) : 0), 0);
     x.virer = x.out;
     x.in = Object.values(state.incomes).reduce((t, i) => t + incomeShare(i, p), 0);
     x.reste = x.in - x.out;            // paie − charges
@@ -274,6 +279,7 @@ let view = lsGet(VIEW_KEY) || 'foyer';
 
 function setView(v) {
   if (!['a', 'b', 'foyer'].includes(v)) return;
+  if (solo()) v = 'a';
   if (v !== view) potsUnlocked = false;
   view = v;
   lsSet(VIEW_KEY, v);
@@ -285,6 +291,12 @@ function setView(v) {
 $$('#s-home .home-tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 
 function renderHome() {
+  document.body.classList.toggle('solo', solo());
+  if (solo() && view !== 'a') {
+    view = 'a';
+    $('#view-foyer').hidden = true;
+    $('#view-person').hidden = false;
+  }
   const r = compute();
   $('#tab-a').textContent = nm('a');
   $('#tab-b').textContent = nm('b');
@@ -336,7 +348,7 @@ function renderFoyer(r) {
   }).join('');
   $('#home-accounts').innerHTML = accHtml || '<div class="acc-empty">Aucun compte. Ajoute-en un dans le profil.</div>';
 
-  const unpaid = Object.values(state.expenses).filter((e) => !e.payers.length && num(e.amount) > 0).length;
+  const unpaid = solo() ? 0 : Object.values(state.expenses).filter((e) => !e.payers.length && num(e.amount) > 0).length;
   const notice = $('#home-notice');
   notice.hidden = !unpaid;
   if (unpaid) notice.textContent = `${unpaid} poste${unpaid > 1 ? 's' : ''} sans payeur, non compté${unpaid > 1 ? 's' : ''}. Choisis une pastille dans Postes.`;
@@ -550,6 +562,7 @@ function cardHtml(kind, x) {
 
 function renderItems(kind, el) {
   const items = sorted(state[COLL[kind]]);
+  if (solo()) { $(el).innerHTML = items.map((x) => cardHtml(kind, x)).join(''); return; }
   const groups = [
     { key: 'both', title: kind === 'in' ? 'Communes' : 'Charges communes' },
     { key: 'b', title: nm('b') },
@@ -624,7 +637,35 @@ function renderAccounts() {
   });
 }
 
+function renderMode() {
+  const couple = !solo();
+  $('#mode-toggle').checked = couple;
+  $('#mode-sub').textContent = couple ? `Budget à deux avec ${nm('b')}, comptes joints et répartition.` : 'Désactivé : budget pour toi seul.';
+}
+
+$('#mode-toggle').addEventListener('change', (ev) => {
+  if (ev.target.checked) {
+    const pp = { mode: 'couple' };
+    const mineOnly = Object.entries(state.expenses).filter(([, e]) => e.payers.length === 1 && e.payers[0] === 'a');
+    if (mineOnly.length && confirm(`Partager les ${mineOnly.length} charges existantes à deux (50 / 50) ? Tu pourras ajuster ensuite avec les pastilles et les pourcentages.`)) {
+      for (const [id] of mineOnly) pp[`expenses.${id}.payers`] = ['a', 'b'];
+      for (const [id, a] of Object.entries(state.accounts)) if (a.split === 100) pp[`accounts.${id}.split`] = 50;
+    }
+    if (!Object.values(state.incomes).some((i) => i.salary && i.payers.includes('b'))) {
+      pp[`incomes.${uid()}`] = { label: 'Salaire', amount: 0, payers: ['b'], salary: true, order: nextOrder(state.incomes) };
+    }
+    patch(pp, { lists: true });
+    renderAll();
+    if (!state.people.b.trim()) { const n = $('#name-b'); n.focus(); toast('Indique le prénom de ton conjoint'); }
+  } else {
+    if (!confirm('Repasser en mode célibataire ? Les données du conjoint sont gardées mais masquées, et tout est compté pour toi seul.')) { ev.target.checked = true; return; }
+    patch({ mode: 'solo' }, { lists: true });
+    renderAll();
+  }
+});
+
 function renderNames() {
+  renderMode();
   if (document.activeElement !== $('#name-a')) $('#name-a').value = state.people.a;
   if (document.activeElement !== $('#name-b')) $('#name-b').value = state.people.b;
 }
@@ -745,7 +786,7 @@ function addItem(kind) {
   const coll = COLL[kind];
   const id = uid();
   const base = { label: '', amount: 0, order: nextOrder(state[coll]) };
-  const it = kind === 'in' ? { ...base, payers: ['a'], salary: false } : { ...base, payers: ['a', 'b'] };
+  const it = kind === 'in' ? { ...base, payers: ['a'], salary: false } : { ...base, payers: solo() ? ['a'] : ['a', 'b'] };
   unlockedItems.add(id);
   patch({ [`${coll}.${id}`]: it }, { lists: true });
   const input = $(`.ex[data-id="${id}"] .ex-label`);
@@ -925,8 +966,11 @@ function openReminder(salaries) {
   const paie = ymPrev(state.month);
   $('#modal-title').textContent = `Nouveau mois : ${ymMonth(state.month)}`;
   $('#modal-text').textContent = `Renseignez vos paies ${deMois(paie)}, qui font vivre le foyer en ${ymMonth(state.month)}.`;
+  $('#modal-text').textContent = solo()
+    ? `Renseigne ta paie ${deMois(paie)}, qui te fait vivre en ${ymMonth(state.month)}.`
+    : $('#modal-text').textContent;
   $('#modal-fields').innerHTML = salaries.map((i) => {
-    const who = i.payers.length === 1 ? i.payers[0] : null;
+    const who = solo() ? 'a' : i.payers.length === 1 ? i.payers[0] : null;
     const owner = who ? nm(who) : 'Commun';
     return `<label class="modal-field" data-id="${esc(i.id)}">
       ${who ? `<span class="pin ${who}"></span>` : ''}
@@ -934,7 +978,7 @@ function openReminder(salaries) {
       <input type="text" inputmode="decimal" value="${esc(amountText(i.amount))}" placeholder="0">
       <span class="e">€</span>
     </label>`;
-  }).join('') + (Object.keys(state.pots).length ? `<div class="modal-sub">Épargne ${esc(deMois(state.month))}</div>` + ['a', 'b'].flatMap((p) => potsOf(p).map((k) => `<label class="modal-field sav" data-pot="${esc(k.id)}">
+  }).join('') + (Object.keys(state.pots).length ? `<div class="modal-sub">Épargne ${esc(deMois(state.month))}</div>` + (solo() ? ['a'] : ['a', 'b']).flatMap((p) => potsOf(p).map((k) => `<label class="modal-field sav" data-pot="${esc(k.id)}">
       <span class="pin ${p}"></span>
       <span class="lbl">${esc(k.label.trim() || 'Épargne')} · ${esc(nm(p))}</span>
       <input type="text" inputmode="decimal" value="${esc(amountText(k.amount))}" placeholder="0">
@@ -1386,18 +1430,17 @@ async function initRemote() {
 
   $('#foyer-create').addEventListener('click', async () => {
     const a = $('#foyer-name-a').value.trim();
-    const b = $('#foyer-name-b').value.trim();
     if (!a) { authMsg('Indique au moins ton prénom.'); return; }
     authMsg('');
     try {
       const newRef = S.doc(foyers);
-      const fresh = starterState(a, b);
+      const fresh = starterState(a);
       await S.setDoc(newRef, { ...fresh, members: [myEmail()] });
       state = normalize(fresh);
       saveLocal();
       lsSet(savedKey(), newRef.id);
       connect();
-      setTimeout(() => toast('Foyer créé. Invite ton conjoint depuis le Profil.'), 600);
+      setTimeout(() => toast('Foyer créé. Tu pourras passer en mode couple dans le Profil.'), 600);
     } catch (e) { console.error(e); authMsg('Création impossible. Vérifie ta connexion.'); }
   });
   $('#foyer-retry').addEventListener('click', () => { authMsg(''); connect(true); });
@@ -1633,14 +1676,22 @@ function renderFiscalChart(p) {
     const stop = known[known.length - 1];
     while (months.length < 24) { months.unshift(ym); if (ym <= stop) break; ym = ymPrev(ym); }
   }
-  const detail = fiscalVue === 'detail';
-  const pts = months.map((ym) => { const r = rowOf(p, ym); return { ym, brut: brutOf(r), nap: r.nap, sb: r.sb }; });
-  const keys = detail ? ['sb', 'brut', 'nap'] : ['nap'];
-  const vals = pts.flatMap((x) => keys.map((k) => x[k])).filter((v) => v != null);
+  const pts = months.map((ym) => ({ ym, nap: rowOf(p, ym).nap }));
+  const vals = pts.map((x) => x.nap).filter((v) => v != null);
   const box = $('#fiscal-chart');
   if (vals.length < 2) { box.innerHTML = '<p class="fempty">Renseigne au moins deux mois pour voir la courbe.</p>'; return; }
-  const W = 340, H = 150, L = 6, R = 6, T = 14, B = 22;
-  const max = Math.max(...vals) * 1.08, min = detail ? 0 : Math.min(...vals) * 0.85;
+  const W = 340, H = 160, L = 40, R = 8, T = 12, B = 22;
+  // Axe des ordonnées : graduations « rondes » autour des valeurs
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const span = Math.max(hi - lo, hi * 0.1, 100);
+  const rough = span / 3;
+  const mag = 10 ** Math.floor(Math.log10(rough));
+  const tick = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((t) => t >= rough) || 10 * mag;
+  const min = Math.max(0, Math.floor((lo - span * 0.15) / tick) * tick);
+  const max = Math.ceil((hi + span * 0.1) / tick) * tick;
+  const ticks = [];
+  for (let v = min; v <= max + 0.001; v += tick) ticks.push(v);
+  const kfmt = (v) => (v >= 1000 ? `${String(Math.round(v / 100) / 10).replace('.', ',')} k` : String(Math.round(v)));
   const x = (i) => L + (pts.length === 1 ? 0 : (i * (W - L - R)) / (pts.length - 1));
   const y = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
   const line = (key) => {
@@ -1656,10 +1707,12 @@ function renderFiscalChart(p) {
     ? `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${ymShort(pt.ym)}${pt.ym.endsWith('-01') || i === 0 ? ' ' + pt.ym.slice(2, 4) : ''}</text>` : '')).join('');
   const last = [...pts].reverse().find((pt) => pt.nap != null);
   box.innerHTML = `
-    <div class="fchart-legend">${detail ? '<span class="ls"><i></i>Super brut</span><span class="lb"><i></i>Brut</span>' : ''}<span class="ln"><i></i>Net à payer</span>${last ? `<b>${eur(last.nap)} <small>${esc(ymShort(last.ym))}</small></b>` : ''}</div>
-    <svg viewBox="0 0 ${W} ${H}" class="fsvg" role="img" aria-label="Évolution des salaires">
+    <div class="fchart-legend"><span class="ln"><i></i>Net à payer (€)</span>${last ? `<b>${eur(last.nap)} <small>${esc(ymShort(last.ym))}</small></b>` : ''}</div>
+    <svg viewBox="0 0 ${W} ${H}" class="fsvg" role="img" aria-label="Évolution du net à payer">
+      <g class="grid">${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`).join('')}</g>
+      <g class="yl">${ticks.map((v) => `<text x="${L - 6}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${kfmt(v)}</text>`).join('')}</g>
+      <line x1="${L}" x2="${L}" y1="${T}" y2="${H - B}" class="axis"/>
       <line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" class="axis"/>
-      ${detail ? `<g class="s-sb">${line('sb')}</g><g class="s-brut">${line('brut')}</g>` : ''}
       <g class="s-nap">${line('nap')}</g>
       <g class="xl">${labels}</g>
     </svg>`;
@@ -1675,7 +1728,7 @@ function renderFiscalStats(p) {
   $('#fiscal-stats').innerHTML = st.length ? st.map((s) => {
     const open = openYears.has(s.year) ? openYears.get(s.year) : s.year === cur;
     const cells = detail ? [
-      cell('Brut cumulé', s.brut != null ? eur(s.brut) : '—', s.moyBrut ? `<small>${eur(s.moyBrut)} / mois</small>` : ''),
+      cell('Brut cumulé', s.brut != null ? eur(s.brut) : '—', s.brut != null ? `<small>fixe ${eur(s.brut - num(s.bv))} + variable ${eur(num(s.bv))} · ${s.rows.filter((x) => x.brut != null).length} mois</small>` : ''),
       cell('Net à payer cumulé', s.nap != null ? eur(s.nap) : '—', s.moyNap ? `<small>${eur(s.moyNap)} / mois</small>` : ''),
       cell('Taux de prélèvement', pct(s.tauxPas), s.pas != null ? `<small>${eur(s.pas)} prélevés</small>` : '<small>PAS / net imposable</small>'),
       cell('Net à payer / brut', pct(s.napBrut), '<small>ce qui arrive vraiment</small>'),
@@ -1704,6 +1757,14 @@ function renderFiscalStats(p) {
 const editingFiscal = () => { const el = document.activeElement; return el && el.matches('input') && el.closest('#fiscal-table'); };
 const canEdit = (p) => fStatus(p) === 'mine' && fiscalUnlocked;
 
+// Brut total calculé (fixe + variable), signalé s'il dépasse le super brut
+function calcCell(p, ym) {
+  const r = rowOf(p, ym);
+  const b = brutOf(r);
+  const warn = b != null && r.sb != null && b > r.sb;
+  return `<td class="f-calc ${warn ? 'warn' : ''}" title="${warn ? 'Brut supérieur au super brut : vérifie le brut fixe et le brut variable' : 'Brut fixe + brut variable'}">${b != null ? esc(amountText(b) || '0') : '—'}${warn ? ' ⚠' : ''}</td>`;
+}
+
 function renderFiscalTable(p) {
   const months = fiscalMonths(p);
   const cols = FIELDS.filter((f) => fiscalVue === 'detail' || f.simple);
@@ -1713,7 +1774,8 @@ function renderFiscalTable(p) {
     const linked = appNap(p, ym) != null;
     const cells = cols.map((f) => {
       const { v, auto } = fval(p, ym, f.k);
-      return `<td><input class="f-in ${auto ? 'auto' : ''} ${f.k === 'nap' ? 'nap' : ''}" data-k="${f.k}" type="text" inputmode="decimal" value="${v != null ? esc(amountText(v) || '0') : ''}" placeholder="—" aria-label="${esc(f.label)} ${esc(ymLabel(ym))}" ${dis}></td>`;
+      const td = `<td><input class="f-in ${auto ? 'auto' : ''} ${f.k === 'nap' ? 'nap' : ''}" data-k="${f.k}" type="text" inputmode="decimal" value="${v != null ? esc(amountText(v) || '0') : ''}" placeholder="—" aria-label="${esc(f.label)} ${esc(ymLabel(ym))}" ${dis}></td>`;
+      return f.k === 'bv' && fiscalVue === 'detail' ? td + calcCell(p, ym) : td;
     }).join('');
     const del = edit && !linked ? `<button type="button" class="icon-btn f-del" aria-label="Supprimer la ligne">${ICON_X}</button>` : '';
     return `<tr data-ym="${ym}" class="${ym.endsWith('-01') ? 'year-start' : ''}"><th class="c-m">${esc(cap(ymShort(ym)))}</th><th class="c-y">${ym.slice(0, 4)}</th>${cells}<td class="c-del">${del}</td></tr>`;
@@ -1721,7 +1783,7 @@ function renderFiscalTable(p) {
   const wrap = $('#fiscal-table');
   wrap.classList.toggle('locked', !edit);
   wrap.innerHTML = `<table class="ftable ${fiscalVue}">
-    <thead><tr><th class="c-m">Mois</th><th class="c-y">Année</th>${cols.map((f) => `<th>${f.label}</th>`).join('')}<th class="c-del"></th></tr></thead>
+    <thead><tr><th class="c-m">Mois</th><th class="c-y">Année</th>${cols.map((f) => `<th>${f.label}</th>${f.k === 'bv' && fiscalVue === 'detail' ? '<th class="h-calc">Brut total</th>' : ''}`).join('')}<th class="c-del"></th></tr></thead>
     <tbody>${rows}</tbody></table>`;
   const before = ymPrev(months[months.length - 1]);
   const label = `${ymMonth(before)} ${before.slice(0, 4)}`;
@@ -1738,6 +1800,7 @@ function renderFiscalTable(p) {
 
 function renderFiscal({ table = true } = {}) {
   if ($('#fiscal').hidden) return;
+  if (solo()) fiscalWho = 'a';
   const p = fiscalWho;
   $('#fw-a').textContent = nm('a');
   $('#fw-b').textContent = nm('b');
@@ -1757,6 +1820,7 @@ function openFiscal() {
   $('#fiscal-body').scrollTop = 0;
   fiscalUnlocked = false;
   const w = $('#fwelcome');
+  if (solo()) fiscalWho = 'a';
   $('#fw-title').textContent = `Bienvenue ${nm(fiscalWho)}`;
   w.classList.remove('done', 'play');
   void w.offsetWidth;
@@ -1798,6 +1862,8 @@ ftable.addEventListener('input', (ev) => {
   const raw = inp.value.trim();
   inp.classList.remove('auto');
   fWrite(fiscalWho, `${ym}.${inp.dataset.k}`, raw === '' ? DEL : num(raw));
+  const calc = inp.closest('tr').querySelector('.f-calc');
+  if (calc) calc.outerHTML = calcCell(fiscalWho, ym);
   renderFiscal({ table: false });
 });
 ftable.addEventListener('change', (ev) => {
